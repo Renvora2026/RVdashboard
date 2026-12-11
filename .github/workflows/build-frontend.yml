@@ -1,4 +1,4 @@
-name: Build Frontend for Hostinger GIT
+name: Build and Deploy Frontend to Hostinger
 
 on:
   push:
@@ -9,8 +9,10 @@ permissions:
   contents: write
 
 jobs:
-  build-and-push:
+  build-and-deploy:
     runs-on: ubuntu-latest
+    env:
+      FTP_SERVER: ${{ secrets.FTP_SERVER }}
     steps:
       - name: Checkout main
         uses: actions/checkout@v4
@@ -29,6 +31,18 @@ jobs:
         run: |
           npm ci
           npm run build
+
+      - name: Deploy built frontend directly to Hostinger via FTPS
+        if: env.FTP_SERVER != ''
+        uses: SamKirkland/FTP-Deploy-Action@v4.4.0
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          port: 21
+          protocol: ftps
+          local-dir: ./frontend/dist/
+          server-dir: ${{ vars.FTP_SERVER_DIR || './' }}
 
       - name: Publish built frontend to frontend-build branch
         run: |

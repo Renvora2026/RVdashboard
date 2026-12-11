@@ -1,0 +1,158 @@
+import axios from 'axios';
+
+const API_BASE_URL = import.meta.env?.VITE_API_URL || '/api';
+
+const apiClient = axios.create({
+  baseURL: API_BASE_URL,
+  timeout: 10000,
+  headers: {
+    'Content-Type': 'application/json',
+  },
+});
+
+apiClient.interceptors.request.use(
+  (config) => {
+    const token = localStorage.getItem('authToken');
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`;
+    }
+    return config;
+  },
+  (error) => Promise.reject(error)
+);
+
+apiClient.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const isAuthRequest = error.config?.url?.includes('/auth/login');
+    if (error.response?.status === 401 && !isAuthRequest) {
+      localStorage.removeItem('authToken');
+      localStorage.removeItem('user');
+      if (window.location.pathname !== '/login') {
+        window.location.href = '/login';
+      }
+    }
+    return Promise.reject(error);
+  }
+);
+
+// ========== AUTH API CALLS ==========
+export const authAPI = {
+  login: (credentials) => apiClient.post('/auth/login', credentials),
+  getMe: () => apiClient.get('/auth/me'),
+  changePassword: (data) => apiClient.put('/auth/change-password', data),
+  getEmployeeAccessMap: () => apiClient.get('/auth/employee-access'),
+  setEmployeeAccess: (data) => apiClient.post('/auth/employee-access', data),
+};
+
+// ========== EMPLOYEE API CALLS ==========
+export const employeeAPI = {
+  getAll: (params) => apiClient.get('/employees', { params }),
+  getMe: () => apiClient.get('/employees/me'),
+  updateMe: (data) => apiClient.put('/employees/me', data),
+  getById: (id) => apiClient.get(`/employees/${id}`),
+  create: (data) => apiClient.post('/employees', data),
+  update: (id, data) => apiClient.put(`/employees/${id}`, data),
+  delete: (id) => apiClient.delete(`/employees/${id}`),
+  getByDepartment: () => apiClient.get('/employees/stats/department'),
+};
+
+// ========== ATTENDANCE API CALLS ==========
+export const attendanceAPI = {
+  getAll: (params) => apiClient.get('/attendance', { params }),
+  getByDate: (date) => apiClient.get(`/attendance/date/${date}`),
+  checkIn: (data) => apiClient.post('/attendance/check-in', data),
+  checkOut: (data) => apiClient.post('/attendance/check-out', data),
+  mark: (data) => apiClient.post('/attendance', data),
+  update: (id, data) => apiClient.put(`/attendance/${id}`, data),
+  delete: (id) => apiClient.delete(`/attendance/${id}`),
+  getSummary: (date) => apiClient.get(`/attendance/summary/date/${date}`),
+};
+
+// ========== LEAVE API CALLS ==========
+export const leaveAPI = {
+  getAll: (params) => apiClient.get('/leaves', { params }),
+  getById: (id) => apiClient.get(`/leaves/${id}`),
+  create: (data) => apiClient.post('/leaves', data),
+  update: (id, data) => apiClient.put(`/leaves/${id}`, data),
+  delete: (id) => apiClient.delete(`/leaves/${id}`),
+  getPending: () => apiClient.get('/leaves/status/pending'),
+};
+
+// ========== TASK API CALLS ==========
+export const taskAPI = {
+  getAll: (params) => apiClient.get('/tasks', { params }),
+  create: (data) => apiClient.post('/tasks', data),
+  update: (id, data) => apiClient.put(`/tasks/${id}`, data),
+  delete: (id) => apiClient.delete(`/tasks/${id}`),
+};
+
+// ========== PROJECT API CALLS ==========
+export const projectAPI = {
+  getAll: () => apiClient.get('/projects'),
+  create: (data) => apiClient.post('/projects', data),
+  update: (id, data) => apiClient.put(`/projects/${id}`, data),
+  delete: (id) => apiClient.delete(`/projects/${id}`),
+};
+
+// ========== PAYMENT API CALLS ==========
+export const paymentAPI = {
+  getAll: (params) => apiClient.get('/payments', { params }),
+  generate: (data) => apiClient.post('/payments/generate', data),
+  create: (data) => apiClient.post('/payments', data),
+  update: (id, data) => apiClient.put(`/payments/${id}`, data),
+  delete: (id) => apiClient.delete(`/payments/${id}`),
+};
+
+// ========== PRIVATE CHAT API CALLS ==========
+export const chatAPI = {
+  getUsers: () => apiClient.get('/chat/users'),
+  getConversations: () => apiClient.get('/chat/conversations'),
+  openDirect: (recipientUserId) =>
+    apiClient.post('/chat/conversations/direct', { recipientUserId }),
+  createGroup: (data) => apiClient.post('/chat/conversations/group', data),
+  updateGroupMembers: (conversationId, data) =>
+    apiClient.put(`/chat/conversations/${conversationId}/members`, data),
+  getMessages: (conversationId) => apiClient.get(`/chat/conversations/${conversationId}/messages`),
+  sendMessage: (conversationId, body, file = null) => {
+    if (file) {
+      const formData = new FormData();
+      formData.append('body', body || '');
+      formData.append('file', file);
+      return apiClient.post(`/chat/conversations/${conversationId}/messages`, formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+    }
+    return apiClient.post(`/chat/conversations/${conversationId}/messages`, { body });
+  },
+  downloadFile: (messageId) =>
+    apiClient.get(`/chat/files/${messageId}/download`, { responseType: 'blob' }),
+  fetchImagePreview: (messageId) =>
+    apiClient.get(`/chat/files/${messageId}/download?inline=1`, { responseType: 'blob' }),
+  markRead: (conversationId) => apiClient.patch(`/chat/conversations/${conversationId}/read`),
+  getUnreadCount: () => apiClient.get('/chat/unread-count'),
+};
+
+// ========== AI API CALLS ==========
+export const aiAPI = {
+  getDashboardSummary: () => apiClient.get('/ai/dashboard-summary'),
+  getMyDashboard: () => apiClient.get('/ai/my-dashboard'),
+  getPromotionRecommendations: () => apiClient.get('/ai/promotion-recommendations'),
+  getPerformanceOverview: () => apiClient.get('/ai/performance-overview'),
+  getPerformanceByEmployee: (employeeId) => apiClient.get(`/ai/performance/${employeeId}`),
+  updatePerformance: (employeeId, data) => apiClient.put(`/ai/performance/${employeeId}`, data),
+  getWorkFromHome: () => apiClient.get('/ai/work-from-home'),
+};
+
+// ========== SETTINGS API CALLS ==========
+export const settingsAPI = {
+  get: () => apiClient.get('/settings'),
+  update: (data) => apiClient.put('/settings', data),
+};
+
+// ========== NOTIFICATIONS API CALLS ==========
+export const notificationAPI = {
+  getAll: () => apiClient.get('/notifications'),
+};
+
+export default apiClient;

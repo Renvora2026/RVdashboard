@@ -1,0 +1,561 @@
+import React, { useState, useEffect } from 'react';
+import { CheckCircle2, Clock, XCircle, AlertCircle, Plus, Trash2 } from 'lucide-react';
+import Modal from '../components/Modal';
+import { leaveAPI, employeeAPI } from '../services/api';
+
+export default function Leaves() {
+  const [leaveRequests, setLeaveRequests] = useState([]);
+  const [employees, setEmployees] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [filterStatus, setFilterStatus] = useState('All');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [selectedLeaveForReview, setSelectedLeaveForReview] = useState(null);
+  const [remarkText, setRemarkText] = useState('');
+
+  // Fetch leaves on mount
+  useEffect(() => {
+    const fetchData = async () => {
+      try {
+        setLoading(true);
+        const [leaveResponse, employeeResponse] = await Promise.all([
+          leaveAPI.getAll(),
+          employeeAPI.getAll(),
+        ]);
+        setLeaveRequests(leaveResponse.data);
+        setEmployees(employeeResponse.data);
+        setError(null);
+      } catch (err) {
+        setError(err.response?.data?.message || err.message || 'Failed to load leave requests');
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchData();
+  }, []);
+
+  const getLeaveEmployeeName = (leave) =>
+    leave?.employeeId?.name || leave?.employeeName || 'Unknown Employee';
+
+  // Filter leaves based on status and search
+  const filteredLeaves = leaveRequests.filter((leave) => {
+    const matchesStatus = filterStatus === 'All' || leave.status === filterStatus;
+    const empName = getLeaveEmployeeName(leave).toLowerCase();
+    const reasonText = (leave.reason || '').toLowerCase();
+    const query = searchTerm.toLowerCase();
+    const matchesSearch = empName.includes(query) || reasonText.includes(query);
+    return matchesStatus && matchesSearch;
+  });
+
+  // Calculate stats
+  const stats = {
+    pending: leaveRequests.filter((l) => l.status === 'Pending').length,
+    approved: leaveRequests.filter((l) => l.status === 'Approved').length,
+    rejected: leaveRequests.filter((l) => l.status === 'Rejected').length,
+  };
+
+  const handleDelete = async (id) => {
+    if (!window.confirm('Are you sure you want to delete this leave request?')) {
+      return;
+    }
+
+    try {
+      await leaveAPI.delete(id);
+      setLeaveRequests((prev) => prev.filter((leave) => leave._id !== id));
+    } catch (err) {
+      setError(err.response?.data?.message || err.message || 'Failed to delete leave request');
+    }
+  };
+
+  const handleOpenReview = (leave) => {
+    setSelectedLeaveForReview(leave);
+    setRemarkText('');
+  };
+
+  const handleReviewAction = async (action) => {
+    if (!selectedLeaveForReview) {
+      return;
+    }
+
+    try {
+      const response = await leaveAPI.update(selectedLeaveForReview._id, {
+        status: action,
+        remarks: remarkText,
+      });
+
+      setLeaveRequests((prev) =>
+        prev.map((leave) =>
+          leave._id === selectedLeaveForReview._id ? response.data : leave
+        )
+      );
+      setSelectedLeaveForReview(null);
+      setRemarkText('');
+    } catch (err) {
+      setError(err.response?.data?.message || err.message || 'Failed to update leave request');
+    }
+  };
+
+  return (
+    <div className="p-8">
+      <div className="flex items-center justify-between mb-6">
+        <div>
+          <h1 className="text-3xl font-bold text-gray-800">Leave Management</h1>
+          <p className="text-gray-600 mt-2">Manage employee leave requests and approvals</p>
+        </div>
+        <button
+          onClick={() => setIsAddModalOpen(true)}
+          className="flex items-center gap-2 bg-renvora-blue hover:bg-renvora-deep text-white font-medium py-2 px-4 rounded-lg transition-colors shadow-sm"
+        >
+          <Plus size={20} />
+          Request Leave
+        </button>
+      </div>
+
+      {/* Stats Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+        <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
+          <p className="text-sm text-yellow-600 font-medium">Pending</p>
+          <p className="text-2xl font-bold text-yellow-700 mt-1">{stats.pending}</p>
+        </div>
+        <div className="bg-green-50 border border-green-200 rounded-lg p-4">
+          <p className="text-sm text-green-600 font-medium">Approved</p>
+          <p className="text-2xl font-bold text-green-700 mt-1">{stats.approved}</p>
+        </div>
+        <div className="bg-red-50 border border-red-200 rounded-lg p-4">
+          <p className="text-sm text-red-600 font-medium">Rejected</p>
+          <p className="text-2xl font-bold text-red-700 mt-1">{stats.rejected}</p>
+        </div>
+      </div>
+
+      {/* Error Message */}
+      {error && (
+        <div className="mb-6 flex items-center gap-3 p-4 bg-red-50 border border-red-200 rounded-lg">
+          <AlertCircle size={20} className="text-red-600" />
+          <p className="text-sm text-red-700">{error}</p>
+        </div>
+      )}
+
+      {/* Search and Filters */}
+      <div className="mb-6 space-y-4">
+        <div>
+          <input
+            type="text"
+            placeholder="Search by employee name or reason..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+          />
+        </div>
+
+        <div className="flex gap-2 flex-wrap">
+          {['All', 'Pending', 'Approved', 'Rejected'].map((status) => (
+            <button
+              key={status}
+              onClick={() => setFilterStatus(status)}
+              className={`px-4 py-2 rounded-lg font-medium transition-colors ${
+                filterStatus === status
+                  ? 'bg-renvora-blue text-white shadow-sm'
+                  : 'bg-gray-200 text-gray-800 hover:bg-gray-300'
+              }`}
+            >
+              {status}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Loading State */}
+      {loading && (
+        <div className="bg-white rounded-lg shadow-md p-8 text-center">
+          <div className="animate-pulse">
+            <div className="h-8 bg-gray-200 rounded mb-4"></div>
+            <div className="h-4 bg-gray-200 rounded mb-2"></div>
+            <div className="h-4 bg-gray-200 rounded"></div>
+          </div>
+        </div>
+      )}
+
+      {/* Leave Requests Table */}
+      {!loading && (
+        <div className="bg-white rounded-lg shadow-md overflow-hidden">
+          <table className="w-full">
+            <thead className="bg-gray-50 border-b border-gray-200">
+              <tr>
+                <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700">Employee</th>
+                <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700">Leave Type</th>
+                <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700">From Date</th>
+                <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700">To Date</th>
+                <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700">Reason</th>
+                <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700">Status</th>
+                <th className="px-6 py-3 text-center text-sm font-semibold text-gray-700">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredLeaves.length > 0 ? (
+                filteredLeaves.map((leave) => (
+                  <tr key={leave._id} className="border-b border-gray-200 hover:bg-gray-50">
+                    <td className="px-6 py-4 text-sm text-gray-800 font-medium">
+                      {getLeaveEmployeeName(leave)}
+                    </td>
+                    <td className="px-6 py-4 text-sm">
+                      <span className="bg-blue-100 text-blue-800 px-3 py-1 rounded-full text-xs font-medium">
+                        {leave.leaveType}
+                      </span>
+                    </td>
+                    <td className="px-6 py-4 text-sm text-gray-600">
+                      {new Date(leave.fromDate).toLocaleDateString()}
+                    </td>
+                    <td className="px-6 py-4 text-sm text-gray-600">
+                      {new Date(leave.toDate).toLocaleDateString()}
+                    </td>
+                    <td className="px-6 py-4 text-sm text-gray-600">{leave.reason}</td>
+                    <td className="px-6 py-4 text-sm">
+                      <span
+                        className={`px-3 py-1 rounded-full text-xs font-medium inline-flex items-center gap-1 ${
+                          leave.status === 'Approved'
+                            ? 'bg-green-100 text-green-800'
+                            : leave.status === 'Rejected'
+                            ? 'bg-red-100 text-red-800'
+                            : 'bg-yellow-100 text-yellow-800'
+                        }`}
+                      >
+                        {leave.status === 'Approved' && <CheckCircle2 size={14} />}
+                        {leave.status === 'Rejected' && <XCircle size={14} />}
+                        {leave.status === 'Pending' && <Clock size={14} />}
+                        {leave.status}
+                      </span>
+                    </td>
+                    <td className="px-6 py-4 text-center flex items-center justify-center gap-2">
+                      {leave.status === 'Pending' && (
+                        <button
+                          onClick={() => handleOpenReview(leave)}
+                          className="px-3 py-1 bg-blue-100 hover:bg-blue-200 text-blue-700 font-medium text-sm rounded transition-colors"
+                        >
+                          Review
+                        </button>
+                      )}
+                      <button
+                        onClick={() => handleDelete(leave._id)}
+                        className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                        title="Delete"
+                      >
+                        <Trash2 size={18} />
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan="7" className="px-6 py-8 text-center text-gray-500">
+                    No leave requests found
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* Review Leave Modal */}
+      <Modal
+        isOpen={selectedLeaveForReview !== null}
+        onClose={() => {
+          setSelectedLeaveForReview(null);
+          setRemarkText('');
+        }}
+        title="Review Leave Request"
+      >
+        {selectedLeaveForReview && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+            }}
+            className="space-y-4"
+          >
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-600 mb-1">Employee Name</label>
+                <p className="text-gray-800 font-medium">{getLeaveEmployeeName(selectedLeaveForReview)}</p>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-600 mb-1">Leave Type</label>
+                <p className="text-gray-800 font-medium">{selectedLeaveForReview.leaveType}</p>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-600 mb-1">From Date</label>
+                <p className="text-gray-800">
+                  {new Date(selectedLeaveForReview.fromDate).toLocaleDateString()}
+                </p>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-600 mb-1">To Date</label>
+                <p className="text-gray-800">
+                  {new Date(selectedLeaveForReview.toDate).toLocaleDateString()}
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-600 mb-1">Reason</label>
+              <p className="text-gray-800">{selectedLeaveForReview.reason}</p>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">Remarks</label>
+              <textarea
+                value={remarkText}
+                onChange={(e) => setRemarkText(e.target.value)}
+                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                placeholder="Add your remarks..."
+                rows="4"
+              />
+            </div>
+
+            <div className="flex gap-3 justify-end pt-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedLeaveForReview(null);
+                  setRemarkText('');
+                }}
+                className="px-4 py-2 border border-gray-300 rounded-lg text-gray-700 font-medium hover:bg-gray-50 transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => handleReviewAction('Approved')}
+                className="px-4 py-2 bg-green-600 hover:bg-green-700 text-white font-medium rounded-lg transition-colors"
+              >
+                Approve
+              </button>
+              <button
+                type="button"
+                onClick={() => handleReviewAction('Rejected')}
+                className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-medium rounded-lg transition-colors"
+              >
+                Reject
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      {/* Add Leave Request Modal */}
+      <Modal
+        isOpen={isAddModalOpen}
+        onClose={() => setIsAddModalOpen(false)}
+        title="Request Leave"
+      >
+        <LeaveRequestForm
+          employees={employees}
+          onClose={() => setIsAddModalOpen(false)}
+          onSuccess={(newLeave) => {
+            setLeaveRequests([newLeave, ...leaveRequests]);
+            setIsAddModalOpen(false);
+          }}
+        />
+      </Modal>
+    </div>
+  );
+}
+
+// Form Component for Leave Requests
+function LeaveRequestForm({ employees, onClose, onSuccess }) {
+  const [formData, setFormData] = useState({
+    employeeId: '',
+    leaveType: 'Casual',
+    fromDate: '',
+    toDate: '',
+    reason: '',
+  });
+  const [errors, setErrors] = useState({});
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    setFormData((prev) => ({ ...prev, [name]: value }));
+    if (errors[name]) {
+      setErrors((prev) => ({ ...prev, [name]: '' }));
+    }
+  };
+
+  const validateForm = () => {
+    const newErrors = {};
+    if (!formData.employeeId) newErrors.employeeId = 'Employee is required';
+    if (!formData.fromDate) newErrors.fromDate = 'From date is required';
+    if (!formData.toDate) newErrors.toDate = 'To date is required';
+    if (!formData.reason) newErrors.reason = 'Reason is required';
+
+    if (formData.fromDate && formData.toDate) {
+      const from = new Date(formData.fromDate);
+      const to = new Date(formData.toDate);
+      if (to < from) {
+        newErrors.toDate = 'To date must be after from date';
+      }
+    }
+
+    return newErrors;
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    const newErrors = validateForm();
+
+    if (Object.keys(newErrors).length > 0) {
+      setErrors(newErrors);
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const response = await leaveAPI.create({
+        employeeId: formData.employeeId,
+        fromDate: formData.fromDate,
+        toDate: formData.toDate,
+        reason: formData.reason,
+        leaveType: formData.leaveType,
+      });
+
+      onSuccess(response.data);
+      setFormData({
+        employeeId: '',
+        leaveType: 'Casual',
+        fromDate: '',
+        toDate: '',
+        reason: '',
+      });
+    } catch (error) {
+      setErrors({ submit: error.response?.data?.message || 'Failed to submit leave request' });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-4">
+      <div>
+        <label className="block text-sm font-medium text-gray-700 mb-1">
+          Employee
+        </label>
+        <select
+          name="employeeId"
+          value={formData.employeeId}
+          onChange={handleChange}
+          className={`w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 ${
+            errors.employeeId ? 'border-red-500' : 'border-gray-300'
+          }`}
+        >
+          <option value="">Select Employee</option>
+          {employees.map((emp) => (
+            <option key={emp._id} value={emp._id}>
+              {emp.name}
+            </option>
+          ))}
+        </select>
+        {errors.employeeId && (
+          <p className="text-sm text-red-600 mt-1">{errors.employeeId}</p>
+        )}
+      </div>
+
+      <div>
+        <label className="block text-sm font-medium text-gray-700 mb-1">
+          Leave Type
+        </label>
+        <select
+          name="leaveType"
+          value={formData.leaveType}
+          onChange={handleChange}
+          className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+        >
+          <option value="Casual">Casual Leave</option>
+          <option value="Sick">Sick Leave</option>
+          <option value="Earned">Earned Leave</option>
+          <option value="Unpaid">Unpaid Leave</option>
+        </select>
+      </div>
+
+      <div className="grid grid-cols-2 gap-4">
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1">
+            From Date
+          </label>
+          <input
+            type="date"
+            name="fromDate"
+            value={formData.fromDate}
+            onChange={handleChange}
+            className={`w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 ${
+              errors.fromDate ? 'border-red-500' : 'border-gray-300'
+            }`}
+          />
+          {errors.fromDate && (
+            <p className="text-sm text-red-600 mt-1">{errors.fromDate}</p>
+          )}
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1">
+            To Date
+          </label>
+          <input
+            type="date"
+            name="toDate"
+            value={formData.toDate}
+            onChange={handleChange}
+            className={`w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 ${
+              errors.toDate ? 'border-red-500' : 'border-gray-300'
+            }`}
+          />
+          {errors.toDate && (
+            <p className="text-sm text-red-600 mt-1">{errors.toDate}</p>
+          )}
+        </div>
+      </div>
+
+      <div>
+        <label className="block text-sm font-medium text-gray-700 mb-1">
+          Reason
+        </label>
+        <textarea
+          name="reason"
+          value={formData.reason}
+          onChange={handleChange}
+          placeholder="Enter the reason for leave..."
+          className={`w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 ${
+            errors.reason ? 'border-red-500' : 'border-gray-300'
+          }`}
+          rows="3"
+        />
+        {errors.reason && (
+          <p className="text-sm text-red-600 mt-1">{errors.reason}</p>
+        )}
+      </div>
+
+      {errors.submit && (
+        <div className="flex items-center gap-2 p-3 bg-red-50 border border-red-200 rounded-lg">
+          <AlertCircle size={16} className="text-red-600" />
+          <p className="text-sm text-red-700">{errors.submit}</p>
+        </div>
+      )}
+
+      <div className="flex gap-3 justify-end pt-4">
+        <button
+          type="button"
+          onClick={onClose}
+          className="px-4 py-2 border border-gray-300 rounded-lg text-gray-700 font-medium hover:bg-gray-50 transition-colors"
+        >
+          Cancel
+        </button>
+        <button
+          type="submit"
+          disabled={isSubmitting}
+          className="px-4 py-2 bg-renvora-blue hover:bg-renvora-deep disabled:opacity-50 text-white font-medium rounded-lg transition-colors"
+        >
+          {isSubmitting ? 'Submitting...' : 'Submit Request'}
+        </button>
+      </div>
+    </form>
+  );
+}

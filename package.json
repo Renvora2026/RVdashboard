@@ -1,0 +1,13 @@
+{
+  "name": "renvora-workplace-portal",
+  "version": "1.0.0",
+  "description": "Renvora Tech Workplace Portal (Frontend + Express/MySQL/Socket.IO Backend)",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "install:all": "npm --prefix backend install && npm --prefix frontend install",
+    "build": "npm --prefix backend install --omit=dev && npm --prefix frontend install && npm --prefix frontend run build",
+    "start": "node backend/server.js",
+    "migrate": "node backend/database/runMigrations.js"
+  }
+}

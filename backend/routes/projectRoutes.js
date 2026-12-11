@@ -1,0 +1,271 @@
+import express from 'express';
+import { getPool, query } from '../config/db.js';
+import { authenticate, requireRole } from '../middleware/auth.js';
+
+const router = express.Router();
+
+const VALID_STATUSES = ['Planned', 'In Progress', 'On Hold', 'Completed'];
+
+const loadProjectsWithMembers = async (projectId = null) => {
+  const whereClause = projectId ? 'WHERE p.id = ?' : '';
+  const params = projectId ? [projectId] : [];
+
+  const projects = await query(
+    `SELECT p.*,
+            l.name AS lead_name, l.email AS lead_email, l.department AS lead_department, l.role AS lead_role
+     FROM projects p
+     LEFT JOIN employees l ON l.id = p.lead_employee_id
+     ${whereClause}
+     ORDER BY p.created_at DESC`,
+    params
+  );
+
+  if (!projects.length) return [];
+
+  const projectIds = projects.map((p) => p.id);
+  const placeholders = projectIds.map(() => '?').join(',');
+  const memberRows = await query(
+    `SELECT pm.*, e.name, e.email, e.department, e.role
+     FROM project_members pm
+     JOIN employees e ON e.id = pm.employee_id
+     WHERE pm.project_id IN (${placeholders})
+     ORDER BY pm.is_lead DESC, e.name ASC`,
+    projectIds
+  );
+
+  const membersByProject = {};
+  for (const m of memberRows) {
+    if (!membersByProject[m.project_id]) membersByProject[m.project_id] = [];
+    membersByProject[m.project_id].push({
+      _id: String(m.employee_id),
+      employeeId: String(m.employee_id),
+      name: m.name,
+      email: m.email,
+      department: m.department,
+      role: m.role,
+      roleInProject: m.role_in_project,
+      isLead: Boolean(m.is_lead),
+    });
+  }
+
+  return projects.map((p) => ({
+    _id: String(p.id),
+    id: p.id,
+    name: p.name,
+    description: p.description || '',
+    clientName: p.client_name || '',
+    startDate: p.start_date,
+    endDate: p.end_date || null,
+    costing: Number(p.costing || 0),
+    status: p.status,
+    leadEmployee: p.lead_employee_id
+      ? {
+          _id: String(p.lead_employee_id),
+          name: p.lead_name,
+          email: p.lead_email,
+          department: p.lead_department,
+          role: p.lead_role,
+        }
+      : null,
+    leadEmployeeId: p.lead_employee_id ? String(p.lead_employee_id) : '',
+    teamMembers: membersByProject[p.id] || [],
+    createdAt: p.created_at,
+    updatedAt: p.updated_at,
+  }));
+};
+
+const syncProjectMembers = async (conn, projectId, leadEmployeeId, teamMembers = []) => {
+  await conn.execute('DELETE FROM project_members WHERE project_id = ?', [projectId]);
+
+  const uniqueMap = new Map();
+  if (Array.isArray(teamMembers)) {
+    for (const item of teamMembers) {
+      const empId = typeof item === 'object' ? item.employeeId : item;
+      if (!empId) continue;
+      uniqueMap.set(String(empId), {
+        employeeId: Number(empId),
+        roleInProject:
+          typeof item === 'object' && item.roleInProject
+            ? item.roleInProject.trim()
+            : 'Member',
+      });
+    }
+  }
+
+  if (leadEmployeeId) {
+    const existingLead = uniqueMap.get(String(leadEmployeeId));
+    uniqueMap.set(String(leadEmployeeId), {
+      employeeId: Number(leadEmployeeId),
+      roleInProject: existingLead?.roleInProject && existingLead.roleInProject !== 'Member'
+        ? existingLead.roleInProject
+        : 'Project Lead',
+    });
+  }
+
+  for (const [key, member] of uniqueMap.entries()) {
+    const isLead = leadEmployeeId && key === String(leadEmployeeId) ? 1 : 0;
+    await conn.execute(
+      `INSERT INTO project_members (project_id, employee_id, role_in_project, is_lead)
+       VALUES (?, ?, ?, ?)`,
+      [projectId, member.employeeId, isLead ? 'Project Lead' : member.roleInProject, isLead]
+    );
+  }
+};
+
+// GET all projects (Admin only)
+router.get('/', authenticate, requireRole('admin'), async (req, res) => {
+  try {
+    const projects = await loadProjectsWithMembers();
+    res.status(200).json(projects);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// POST create project (Admin only)
+router.post('/', authenticate, requireRole('admin'), async (req, res) => {
+  const conn = await getPool().getConnection();
+  try {
+    const {
+      name,
+      description,
+      clientName,
+      startDate,
+      endDate,
+      costing,
+      status,
+      leadEmployeeId,
+      teamMembers,
+    } = req.body;
+
+    if (!name?.trim() || !startDate) {
+      return res.status(400).json({ message: 'Project name and start date are required' });
+    }
+    if (endDate && new Date(endDate) < new Date(startDate)) {
+      return res.status(400).json({ message: 'End date cannot be before start date' });
+    }
+    if (status && !VALID_STATUSES.includes(status)) {
+      return res.status(400).json({ message: 'Invalid project status' });
+    }
+
+    await conn.beginTransaction();
+
+    const [result] = await conn.execute(
+      `INSERT INTO projects (name, description, client_name, start_date, end_date, costing, status, lead_employee_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        name.trim(),
+        description?.trim() || '',
+        clientName?.trim() || '',
+        String(startDate).split('T')[0],
+        endDate ? String(endDate).split('T')[0] : null,
+        Number(costing) || 0,
+        status || 'Planned',
+        leadEmployeeId ? Number(leadEmployeeId) : null,
+      ]
+    );
+
+    const projectId = result.insertId;
+    await syncProjectMembers(conn, projectId, leadEmployeeId, teamMembers);
+    await conn.commit();
+
+    const [created] = await loadProjectsWithMembers(projectId);
+    res.status(201).json(created);
+  } catch (error) {
+    await conn.rollback();
+    res.status(500).json({ message: error.message });
+  } finally {
+    conn.release();
+  }
+});
+
+// PUT update project (Admin only)
+router.put('/:id', authenticate, requireRole('admin'), async (req, res) => {
+  const conn = await getPool().getConnection();
+  try {
+    const existing = await query('SELECT * FROM projects WHERE id = ? LIMIT 1', [req.params.id]);
+    const current = existing[0];
+    if (!current) {
+      return res.status(404).json({ message: 'Project not found' });
+    }
+
+    const {
+      name,
+      description,
+      clientName,
+      startDate,
+      endDate,
+      costing,
+      status,
+      leadEmployeeId,
+      teamMembers,
+    } = req.body;
+
+    const nextStart = startDate !== undefined ? String(startDate).split('T')[0] : current.start_date;
+    const nextEnd =
+      endDate !== undefined ? (endDate ? String(endDate).split('T')[0] : null) : current.end_date;
+
+    if (nextEnd && new Date(nextEnd) < new Date(nextStart)) {
+      return res.status(400).json({ message: 'End date cannot be before start date' });
+    }
+    if (status && !VALID_STATUSES.includes(status)) {
+      return res.status(400).json({ message: 'Invalid project status' });
+    }
+
+    const nextLeadId =
+      leadEmployeeId !== undefined
+        ? leadEmployeeId
+          ? Number(leadEmployeeId)
+          : null
+        : current.lead_employee_id;
+
+    await conn.beginTransaction();
+
+    await conn.execute(
+      `UPDATE projects
+       SET name = ?, description = ?, client_name = ?, start_date = ?, end_date = ?,
+           costing = ?, status = ?, lead_employee_id = ?
+       WHERE id = ?`,
+      [
+        name !== undefined ? name.trim() : current.name,
+        description !== undefined ? description.trim() : current.description,
+        clientName !== undefined ? clientName.trim() : current.client_name,
+        nextStart,
+        nextEnd,
+        costing !== undefined ? Number(costing) || 0 : current.costing,
+        status !== undefined ? status : current.status,
+        nextLeadId,
+        current.id,
+      ]
+    );
+
+    if (teamMembers !== undefined || leadEmployeeId !== undefined) {
+      await syncProjectMembers(conn, current.id, nextLeadId, teamMembers);
+    }
+
+    await conn.commit();
+
+    const [updated] = await loadProjectsWithMembers(current.id);
+    res.status(200).json(updated);
+  } catch (error) {
+    await conn.rollback();
+    res.status(500).json({ message: error.message });
+  } finally {
+    conn.release();
+  }
+});
+
+// DELETE project (Admin only)
+router.delete('/:id', authenticate, requireRole('admin'), async (req, res) => {
+  try {
+    const result = await query('DELETE FROM projects WHERE id = ?', [req.params.id]);
+    if (result.affectedRows === 0) {
+      return res.status(404).json({ message: 'Project not found' });
+    }
+    res.status(200).json({ message: 'Project deleted successfully' });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+export default router;

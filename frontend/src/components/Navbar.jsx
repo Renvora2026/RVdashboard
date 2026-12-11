@@ -1,0 +1,178 @@
+import React, { useState, useEffect } from 'react';
+import { Bell, User, LogOut, Settings, MessageSquare } from 'lucide-react';
+import { io } from 'socket.io-client';
+import { useAuth } from '../context/AuthContext';
+import { useNavigate } from 'react-router-dom';
+import { notificationAPI, chatAPI } from '../services/api';
+
+export default function Navbar() {
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
+  const [notifications, setNotifications] = useState([]);
+  const [showNotifications, setShowNotifications] = useState(false);
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
+
+  const fetchUnreadCount = async () => {
+    try {
+      const res = await chatAPI.getUnreadCount();
+      setUnreadChatCount(res.data?.unreadCount || 0);
+    } catch (error) {
+      setUnreadChatCount(0);
+    }
+  };
+
+  useEffect(() => {
+    const fetchNotifications = async () => {
+      try {
+        const response = await notificationAPI.getAll();
+        setNotifications(response.data);
+      } catch (error) {
+        setNotifications([]);
+      }
+    };
+
+    fetchNotifications();
+    fetchUnreadCount();
+
+    const handleRefresh = () => fetchUnreadCount();
+    window.addEventListener('chat:unread-refresh', handleRefresh);
+
+    const token = localStorage.getItem('authToken');
+    let socket;
+    if (token) {
+      socket = io({ auth: { token }, transports: ['websocket', 'polling'] });
+      socket.on('chat:message', () => {
+        fetchUnreadCount();
+      });
+    }
+
+    return () => {
+      window.removeEventListener('chat:unread-refresh', handleRefresh);
+      if (socket) socket.disconnect();
+    };
+  }, []);
+
+  const handleLogout = () => {
+    logout();
+    navigate('/login');
+  };
+
+  const handleNotificationToggle = () => {
+    setShowNotifications((prev) => !prev);
+  };
+
+  const handleSettingsClick = () => {
+    navigate('/settings');
+  };
+
+  return (
+    <nav className="sticky top-0 h-16 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-gray-200 dark:border-slate-700 shadow-sm z-30 flex items-center justify-between px-6">
+      {/* Left side - Brand Title */}
+      <div className="flex items-center gap-3">
+        <img
+          src="/renvora-logo.png"
+          alt="Renvora Tech"
+          className="w-8 h-8 object-contain rounded-md sm:hidden"
+        />
+        <div>
+          <h2 className="text-lg font-semibold text-gray-800 dark:text-slate-100 leading-tight">
+            Renvora <span className="text-renvora-blue font-bold">Tech</span>
+          </h2>
+          <p className="text-[11px] text-gray-500 dark:text-slate-400 hidden sm:block">
+            Workplace Portal
+          </p>
+        </div>
+      </div>
+
+      {/* Right side - Icons and Profile */}
+      <div className="flex items-center gap-4 sm:gap-6">
+        {/* Private Messages */}
+        <button
+          type="button"
+          onClick={() => navigate('/messages')}
+          className="relative p-2 hover:bg-gray-100 dark:hover:bg-slate-800 rounded-lg transition-colors"
+          title="Private Messages"
+        >
+          <MessageSquare size={20} className="text-gray-600 dark:text-slate-300" />
+          {unreadChatCount > 0 && (
+            <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 bg-renvora-blue text-white text-[10px] font-bold rounded-full flex items-center justify-center">
+              {unreadChatCount > 9 ? '9+' : unreadChatCount}
+            </span>
+          )}
+        </button>
+
+        {/* Notifications */}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={handleNotificationToggle}
+            className="relative p-2 hover:bg-gray-100 dark:hover:bg-slate-800 rounded-lg transition-colors"
+          >
+            <Bell size={20} className="text-gray-600 dark:text-slate-300" />
+            {notifications.some((notification) => !notification.read) && (
+              <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-renvora-blue rounded-full ring-2 ring-white"></span>
+            )}
+          </button>
+
+          {showNotifications && (
+            <div className="absolute right-0 mt-2 w-80 bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 rounded-lg shadow-lg overflow-hidden z-50">
+              <div className="px-4 py-3 bg-renvora-surface dark:bg-slate-800 text-sm font-semibold text-gray-700 dark:text-slate-100 border-b border-gray-200 dark:border-slate-700">
+                Notifications
+              </div>
+              {notifications.length > 0 ? (
+                <div className="max-h-80 overflow-y-auto">
+                  {notifications.map((notification) => (
+                    <div
+                      key={notification._id}
+                      className="px-4 py-3 border-b border-gray-100 dark:border-slate-800 last:border-b-0 hover:bg-gray-50 dark:hover:bg-slate-800"
+                    >
+                      <p className="text-sm font-semibold text-gray-800 dark:text-slate-100">{notification.title}</p>
+                      <p className="text-xs text-gray-500 dark:text-slate-400 mt-1">{notification.message}</p>
+                      <p className="text-xs text-gray-400 mt-2">{notification.time}</p>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="px-4 py-6 text-center text-sm text-gray-500">No new notifications</div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Settings (Admin only) */}
+        {user?.role === 'admin' && (
+          <button
+            onClick={handleSettingsClick}
+            className="p-2 hover:bg-gray-100 dark:hover:bg-slate-800 rounded-lg transition-colors"
+            title="Settings"
+          >
+            <Settings size={20} className="text-gray-600 dark:text-slate-300" />
+          </button>
+        )}
+
+        {/* Divider */}
+        <div className="w-px h-6 bg-gray-200 dark:bg-slate-700"></div>
+
+        {/* Profile Section */}
+        <div className="flex items-center gap-3">
+          <div className="w-9 h-9 bg-gradient-to-br from-renvora-blue to-renvora-cyan rounded-full flex items-center justify-center shadow-sm">
+            <User size={18} className="text-white" />
+          </div>
+          <div className="hidden sm:block">
+            <p className="text-sm font-medium text-gray-800 dark:text-slate-100">{user?.name || 'User'}</p>
+            <p className="text-xs text-gray-500 dark:text-slate-400 capitalize">{user?.role || 'Administrator'}</p>
+          </div>
+        </div>
+
+        {/* Logout */}
+        <button
+          onClick={handleLogout}
+          className="p-2 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-lg transition-colors"
+          title="Logout"
+        >
+          <LogOut size={20} className="text-red-500" />
+        </button>
+      </div>
+    </nav>
+  );
+}

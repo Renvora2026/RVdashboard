@@ -3,7 +3,7 @@ import { Bell, User, LogOut, Settings, MessageSquare } from 'lucide-react';
 import { io } from 'socket.io-client';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
-import { notificationAPI, chatAPI } from '../services/api';
+import { notificationAPI, chatAPI, SOCKET_URL } from '../services/api';
 
 export default function Navbar() {
   const { user, logout } = useAuth();
@@ -40,7 +40,7 @@ export default function Navbar() {
     const token = localStorage.getItem('authToken');
     let socket;
     if (token) {
-      socket = io({ auth: { token }, transports: ['websocket', 'polling'] });
+      socket = io(SOCKET_URL, { auth: { token }, transports: ['websocket', 'polling'] });
       socket.on('chat:message', () => {
         fetchUnreadCount();
       });

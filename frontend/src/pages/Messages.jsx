@@ -18,7 +18,7 @@ import {
   Settings2,
 } from 'lucide-react';
 import Modal from '../components/Modal';
-import { chatAPI } from '../services/api';
+import { chatAPI, SOCKET_URL } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 
 const formatBytes = (bytes) => {
@@ -158,7 +158,7 @@ export default function Messages() {
     const token = localStorage.getItem('authToken');
     if (!token) return;
 
-    const socket = io({
+    const socket = io(SOCKET_URL, {
       auth: { token },
       transports: ['websocket', 'polling'],
     });

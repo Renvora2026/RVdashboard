@@ -16,24 +16,36 @@ export const signToken = (user) =>
     { expiresIn: '7d' }
   );
 
-export const signOtpChallengeToken = ({ userId, challengeId }) =>
-  jwt.sign(
-    {
-      purpose: 'admin_otp_pending',
-      userId: String(userId),
-      challengeId: String(challengeId),
-    },
-    getJwtSecret(),
-    { expiresIn: '10m' }
-  );
+const signScopedToken = (payload, expiresIn = '10m') =>
+  jwt.sign(payload, getJwtSecret(), { expiresIn });
 
-export const verifyOtpChallengeToken = (token) => {
+const verifyScopedToken = (token, expectedPurpose) => {
   const decoded = jwt.verify(token, getJwtSecret());
-  if (decoded.purpose !== 'admin_otp_pending' || !decoded.userId || !decoded.challengeId) {
-    throw new Error('Invalid OTP challenge token');
+  if (decoded.purpose !== expectedPurpose || !decoded.userId || !decoded.challengeId) {
+    throw new Error('Invalid verification token');
   }
   return decoded;
 };
+
+export const signOtpChallengeToken = ({ userId, challengeId }) =>
+  signScopedToken({
+    purpose: 'admin_otp_pending',
+    userId: String(userId),
+    challengeId: String(challengeId),
+  });
+
+export const verifyOtpChallengeToken = (token) =>
+  verifyScopedToken(token, 'admin_otp_pending');
+
+export const signPasswordResetToken = ({ userId, challengeId }) =>
+  signScopedToken({
+    purpose: 'password_reset_verified',
+    userId: String(userId),
+    challengeId: String(challengeId),
+  });
+
+export const verifyPasswordResetToken = (token) =>
+  verifyScopedToken(token, 'password_reset_verified');
 
 export const authenticate = async (req, res, next) => {
   try {

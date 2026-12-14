@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS users (
   role ENUM('admin', 'employee') NOT NULL DEFAULT 'employee',
   employee_id INT NULL,
   is_active TINYINT(1) NOT NULL DEFAULT 1,
+  forgot_password_count INT NOT NULL DEFAULT 0,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   CONSTRAINT fk_users_employee FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE SET NULL
@@ -204,6 +205,7 @@ CREATE TABLE IF NOT EXISTS admin_login_otps (
   otp_hash VARCHAR(64) NOT NULL,
   attempts INT NOT NULL DEFAULT 0,
   expires_at_ms BIGINT NOT NULL,
+  verified_at_ms BIGINT NULL,
   used_at_ms BIGINT NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_admin_otp_user (user_id, expires_at_ms),

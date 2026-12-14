@@ -34,13 +34,13 @@ export const sendAdminOtpEmail = async ({ toEmail, toName, otp, expiresInMinutes
       },
     ],
     subject: 'Your Renvora Tech Password Reset OTP',
-    textContent: `Hello ${toName || 'Admin'},\n\nYour one-time verification code to reset your Renvora Tech Admin Portal password is: ${otp}\n\nThis code expires in ${expiresInMinutes} minutes. Do not share it with anyone.\n`,
+    textContent: `Hello ${toName || 'User'},\n\nYour one-time verification code to reset your Renvora Tech Portal password is: ${otp}\n\nThis code expires in ${expiresInMinutes} minutes. Do not share it with anyone.\n`,
     htmlContent: `
       <div style="font-family: Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px;">
         <h2 style="margin: 0 0 12px; color: #0f172a;">Renvora Tech — Password Reset Verification</h2>
         <p style="color: #475569; font-size: 14px; line-height: 1.5;">
           Hello ${safeName},<br />
-          Use the following 6-digit one-time password (OTP) to reset your Admin Portal password:
+          Use the following 6-digit one-time password (OTP) to reset your portal password:
         </p>
         <div style="margin: 20px 0; padding: 14px 20px; background: #f1f5f9; border-radius: 8px; text-align: center; font-size: 28px; font-weight: 700; letter-spacing: 6px; color: #0f172a;">
           ${safeOtp}

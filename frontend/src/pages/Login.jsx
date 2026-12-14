@@ -1,24 +1,29 @@
 import React, { useEffect, useState } from 'react';
 import { LogIn, AlertCircle, Loader, ShieldCheck, ArrowLeft, MailCheck, ArrowRight } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { authAPI } from '../services/api';
 import { useNavigate } from 'react-router-dom';
 
 export default function Login() {
-  const [mode, setMode] = useState('login'); // 'login' | 'forgot-id' | 'forgot-reset'
+  const [mode, setMode] = useState('login'); // 'login' | 'forgot-otp' | 'forgot-new-password'
   const [employeeId, setEmployeeId] = useState('');
   const [password, setPassword] = useState('');
   const [otp, setOtp] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [canForgotPassword, setCanForgotPassword] = useState(false);
+  const [remainingResets, setRemainingResets] = useState(null);
   const [localError, setLocalError] = useState('');
   const [challengeToken, setChallengeToken] = useState('');
+  const [resetToken, setResetToken] = useState('');
   const [maskedEmail, setMaskedEmail] = useState('');
   const [resendCooldown, setResendCooldown] = useState(0);
   const [infoMessage, setInfoMessage] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  const { login, forgotPassword, resetPassword, resendAdminOtp, error, clearError } = useAuth();
+  const { login, forgotPassword, verifyResetOtp, resetPassword, resendAdminOtp, error, clearError } =
+    useAuth();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -26,6 +31,42 @@ export default function Login() {
     const timer = setTimeout(() => setResendCooldown((prev) => prev - 1), 1000);
     return () => clearTimeout(timer);
   }, [resendCooldown]);
+
+  const checkForgotStatus = async (idValue) => {
+    const trimmed = String(idValue || '').trim();
+    if (!trimmed) {
+      setCanForgotPassword(false);
+      setRemainingResets(null);
+      return;
+    }
+
+    try {
+      const res = await authAPI.forgotPasswordStatus(trimmed);
+      setCanForgotPassword(Boolean(res.data?.canForgotPassword));
+      setRemainingResets(
+        res.data?.remainingResets !== undefined ? res.data.remainingResets : null
+      );
+    } catch {
+      setCanForgotPassword(false);
+      setRemainingResets(null);
+    }
+  };
+
+  useEffect(() => {
+    if (mode !== 'login') return undefined;
+    const trimmed = employeeId.trim();
+    if (!trimmed) {
+      setCanForgotPassword(false);
+      setRemainingResets(null);
+      return undefined;
+    }
+
+    const timer = setTimeout(() => {
+      checkForgotStatus(trimmed);
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [employeeId, mode]);
 
   const activeError = localError || error;
 
@@ -38,8 +79,10 @@ export default function Login() {
     setNewPassword('');
     setConfirmPassword('');
     setChallengeToken('');
+    setResetToken('');
     setMaskedEmail('');
     setInfoMessage(preserveMessage);
+    checkForgotStatus(employeeId);
   };
 
   const handleLoginSubmit = async (e) => {
@@ -57,29 +100,33 @@ export default function Login() {
     }
   };
 
-  const handleForgotIdSubmit = async (e) => {
-    e.preventDefault();
-    if (!employeeId.trim()) return;
+  const handleStartForgotPassword = async () => {
+    const trimmed = employeeId.trim();
+    if (!trimmed || !canForgotPassword || submitting) return;
 
     setLocalError('');
     setInfoMessage('');
     setSubmitting(true);
-    const result = await forgotPassword(employeeId.trim());
+    const result = await forgotPassword(trimmed);
     setSubmitting(false);
 
-    if (!result.ok) return;
+    if (!result.ok) {
+      checkForgotStatus(trimmed);
+      return;
+    }
 
     setChallengeToken(result.challengeToken);
-    setMaskedEmail(result.maskedEmail || 'your default email');
+    setResetToken('');
+    setMaskedEmail(result.maskedEmail || 'your email');
     setOtp('');
     setNewPassword('');
     setConfirmPassword('');
     setResendCooldown(30);
-    setInfoMessage(`A 6-digit OTP was sent to ${result.maskedEmail || 'your default email'}.`);
-    setMode('forgot-reset');
+    setInfoMessage(`A 6-digit OTP was sent to ${result.maskedEmail || 'your email'}.`);
+    setMode('forgot-otp');
   };
 
-  const handleResetSubmit = async (e) => {
+  const handleVerifyOtpSubmit = async (e) => {
     e.preventDefault();
     setLocalError('');
 
@@ -87,6 +134,22 @@ export default function Login() {
       setLocalError('Enter a valid 6-digit OTP code');
       return;
     }
+
+    setSubmitting(true);
+    const result = await verifyResetOtp(challengeToken, otp.trim());
+    setSubmitting(false);
+
+    if (result.ok) {
+      setResetToken(result.resetToken);
+      setInfoMessage('OTP verified. Enter your new password below.');
+      setMode('forgot-new-password');
+    }
+  };
+
+  const handleResetSubmit = async (e) => {
+    e.preventDefault();
+    setLocalError('');
+
     if (newPassword.length < 6) {
       setLocalError('New password must be at least 6 characters');
       return;
@@ -98,8 +161,7 @@ export default function Login() {
 
     setSubmitting(true);
     const result = await resetPassword({
-      challengeToken,
-      otp: otp.trim(),
+      resetToken,
       newPassword,
     });
     setSubmitting(false);
@@ -161,7 +223,7 @@ export default function Login() {
             </div>
           )}
 
-          {/* Sign In (Employee ID + Password; Admin logs straight in when ID + password match) */}
+          {/* Sign In */}
           {mode === 'login' && (
             <form onSubmit={handleLoginSubmit} className="space-y-5">
               <div>
@@ -176,6 +238,7 @@ export default function Login() {
                       setLocalError('');
                     }
                   }}
+                  onBlur={() => checkForgotStatus(employeeId)}
                   className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-renvora-blue focus:border-transparent transition-all disabled:bg-gray-100"
                   placeholder="Enter your Employee ID"
                   disabled={submitting}
@@ -187,19 +250,17 @@ export default function Login() {
               <div>
                 <div className="flex items-center justify-between mb-2">
                   <label className="block text-sm font-medium text-gray-700">Password</label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      clearError();
-                      setLocalError('');
-                      setInfoMessage('');
-                      setMode('forgot-id');
-                    }}
-                    disabled={submitting}
-                    className="text-xs font-medium text-renvora-blue hover:underline"
-                  >
-                    Forgot password?
-                  </button>
+                  {canForgotPassword && (
+                    <button
+                      type="button"
+                      onClick={handleStartForgotPassword}
+                      disabled={submitting}
+                      className="text-xs font-medium text-renvora-blue hover:underline"
+                    >
+                      Forgot password?
+                      {remainingResets !== null ? ` (${remainingResets} left)` : ''}
+                    </button>
+                  )}
                 </div>
                 <div className="relative">
                   <input
@@ -248,64 +309,11 @@ export default function Login() {
             </form>
           )}
 
-          {/* Forgot Password Step 1: Enter ID */}
-          {mode === 'forgot-id' && (
-            <form onSubmit={handleForgotIdSubmit} className="space-y-5">
+          {/* Forgot Password Step 1: Verify 6-Digit Email OTP */}
+          {mode === 'forgot-otp' && (
+            <form onSubmit={handleVerifyOtpSubmit} className="space-y-5">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Employee ID</label>
-                <input
-                  type="text"
-                  value={employeeId}
-                  onChange={(e) => {
-                    setEmployeeId(e.target.value);
-                    if (activeError) {
-                      clearError();
-                      setLocalError('');
-                    }
-                  }}
-                  className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-renvora-blue focus:border-transparent transition-all disabled:bg-gray-100"
-                  placeholder="Enter your Employee ID"
-                  disabled={submitting}
-                  autoFocus
-                  required
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={submitting || !employeeId.trim()}
-                className="w-full bg-gradient-to-r from-renvora-blue to-renvora-cyan hover:from-renvora-deep hover:to-renvora-blue disabled:from-gray-400 disabled:to-gray-400 text-white font-semibold py-3 px-4 rounded-lg transition-all flex items-center justify-center gap-2 shadow-md shadow-renvora-blue/25 disabled:cursor-not-allowed"
-              >
-                {submitting ? (
-                  <>
-                    <Loader size={18} className="animate-spin" />
-                    Checking...
-                  </>
-                ) : (
-                  <>
-                    Send Verification OTP
-                    <ArrowRight size={18} />
-                  </>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => switchToLogin('')}
-                disabled={submitting}
-                className="w-full inline-flex items-center justify-center gap-1.5 text-xs text-gray-600 hover:text-gray-900"
-              >
-                <ArrowLeft size={14} />
-                Back to Sign In
-              </button>
-            </form>
-          )}
-
-          {/* Forgot Password Step 2: Enter OTP + New Password */}
-          {mode === 'forgot-reset' && (
-            <form onSubmit={handleResetSubmit} className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">
+                <label className="block text-sm font-medium text-gray-700 mb-2">
                   6-Digit Email OTP
                 </label>
                 <input
@@ -321,7 +329,7 @@ export default function Login() {
                       setLocalError('');
                     }
                   }}
-                  className="w-full px-4 py-2.5 border border-gray-300 rounded-lg text-center text-lg font-bold tracking-[0.45em] focus:outline-none focus:ring-2 focus:ring-renvora-blue focus:border-transparent"
+                  className="w-full px-4 py-3 border border-gray-300 rounded-lg text-center text-xl font-bold tracking-[0.45em] focus:outline-none focus:ring-2 focus:ring-renvora-blue focus:border-transparent"
                   placeholder="000000"
                   disabled={submitting}
                   autoFocus
@@ -329,60 +337,20 @@ export default function Login() {
                 />
               </div>
 
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">New Password</label>
-                <input
-                  type="password"
-                  value={newPassword}
-                  onChange={(e) => {
-                    setNewPassword(e.target.value);
-                    if (activeError) {
-                      clearError();
-                      setLocalError('');
-                    }
-                  }}
-                  className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-renvora-blue focus:border-transparent"
-                  placeholder="Min 6 characters"
-                  disabled={submitting}
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                  Confirm New Password
-                </label>
-                <input
-                  type="password"
-                  value={confirmPassword}
-                  onChange={(e) => {
-                    setConfirmPassword(e.target.value);
-                    if (activeError) {
-                      clearError();
-                      setLocalError('');
-                    }
-                  }}
-                  className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-renvora-blue focus:border-transparent"
-                  placeholder="Re-enter new password"
-                  disabled={submitting}
-                  required
-                />
-              </div>
-
               <button
                 type="submit"
-                disabled={submitting || !/^\d{6}$/.test(otp) || !newPassword || !confirmPassword}
+                disabled={submitting || !/^\d{6}$/.test(otp)}
                 className="w-full bg-gradient-to-r from-renvora-blue to-renvora-cyan hover:from-renvora-deep hover:to-renvora-blue disabled:from-gray-400 disabled:to-gray-400 text-white font-semibold py-3 px-4 rounded-lg transition-all flex items-center justify-center gap-2 shadow-md shadow-renvora-blue/25 disabled:cursor-not-allowed"
               >
                 {submitting ? (
                   <>
                     <Loader size={18} className="animate-spin" />
-                    Resetting password...
+                    Verifying OTP...
                   </>
                 ) : (
                   <>
-                    <ShieldCheck size={18} />
-                    Reset Password
+                    Verify OTP
+                    <ArrowRight size={18} />
                   </>
                 )}
               </button>
@@ -406,6 +374,80 @@ export default function Login() {
                   {resendCooldown > 0 ? `Resend OTP in ${resendCooldown}s` : 'Resend OTP'}
                 </button>
               </div>
+            </form>
+          )}
+
+          {/* Forgot Password Step 2: Enter New Password (shown only after OTP is verified) */}
+          {mode === 'forgot-new-password' && (
+            <form onSubmit={handleResetSubmit} className="space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1.5">New Password</label>
+                <input
+                  type="password"
+                  value={newPassword}
+                  onChange={(e) => {
+                    setNewPassword(e.target.value);
+                    if (activeError) {
+                      clearError();
+                      setLocalError('');
+                    }
+                  }}
+                  className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-renvora-blue focus:border-transparent"
+                  placeholder="Min 6 characters"
+                  disabled={submitting}
+                  autoFocus
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1.5">
+                  Confirm New Password
+                </label>
+                <input
+                  type="password"
+                  value={confirmPassword}
+                  onChange={(e) => {
+                    setConfirmPassword(e.target.value);
+                    if (activeError) {
+                      clearError();
+                      setLocalError('');
+                    }
+                  }}
+                  className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-renvora-blue focus:border-transparent"
+                  placeholder="Re-enter new password"
+                  disabled={submitting}
+                  required
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={submitting || !newPassword || !confirmPassword}
+                className="w-full bg-gradient-to-r from-renvora-blue to-renvora-cyan hover:from-renvora-deep hover:to-renvora-blue disabled:from-gray-400 disabled:to-gray-400 text-white font-semibold py-3 px-4 rounded-lg transition-all flex items-center justify-center gap-2 shadow-md shadow-renvora-blue/25 disabled:cursor-not-allowed"
+              >
+                {submitting ? (
+                  <>
+                    <Loader size={18} className="animate-spin" />
+                    Resetting password...
+                  </>
+                ) : (
+                  <>
+                    <ShieldCheck size={18} />
+                    Reset Password
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => switchToLogin('')}
+                disabled={submitting}
+                className="w-full inline-flex items-center justify-center gap-1.5 text-xs text-gray-600 hover:text-gray-900"
+              >
+                <ArrowLeft size={14} />
+                Back to Sign In
+              </button>
             </form>
           )}
 

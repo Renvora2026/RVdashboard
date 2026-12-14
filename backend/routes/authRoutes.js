@@ -8,8 +8,10 @@ import {
   getJwtSecret,
   requireRole,
   signOtpChallengeToken,
+  signPasswordResetToken,
   signToken,
   verifyOtpChallengeToken,
+  verifyPasswordResetToken,
 } from '../middleware/auth.js';
 import { mapEmployee } from '../utils/serializers.js';
 import { isBrevoConfigured, sendAdminOtpEmail } from '../utils/brevoMailer.js';
@@ -19,6 +21,7 @@ const router = express.Router();
 const OTP_TTL_MS = 10 * 60 * 1000;
 const OTP_MAX_ATTEMPTS = 5;
 const OTP_RESEND_COOLDOWN_MS = 25 * 1000;
+const EMPLOYEE_FORGOT_PASSWORD_LIMIT = 3;
 
 const serializeUser = (user, employee = null) => ({
   id: String(user.id),
@@ -95,7 +98,43 @@ const getAdminEnvConfig = () => {
   };
 };
 
-const verifyAdminOtpChallenge = async (challengeToken, otp) => {
+const resolveForgotPasswordTarget = async (rawIdentifier) => {
+  const normalizedId = String(rawIdentifier || '').trim().toLowerCase();
+  if (!normalizedId) return null;
+
+  const { envAdminEmail, expectedAdminId } = getAdminEnvConfig();
+  if (expectedAdminId && normalizedId === expectedAdminId && envAdminEmail) {
+    const adminUser = await ensureDefaultAdmin();
+    if (!adminUser || !adminUser.is_active) return null;
+    return {
+      user: adminUser,
+      targetEmail: envAdminEmail,
+      isAdmin: true,
+    };
+  }
+
+  const empRows = await query(
+    'SELECT * FROM employees WHERE LOWER(employee_code) = ? AND status = ? LIMIT 1',
+    [normalizedId, 'active']
+  );
+  const employeeRow = empRows[0];
+  if (!employeeRow) return null;
+
+  const userRows = await query(
+    "SELECT * FROM users WHERE employee_id = ? AND role = 'employee' AND is_active = 1 LIMIT 1",
+    [employeeRow.id]
+  );
+  const user = userRows[0];
+  if (!user) return null;
+
+  return {
+    user,
+    targetEmail: (user.email || employeeRow.email || '').trim().toLowerCase(),
+    isAdmin: false,
+  };
+};
+
+const verifyResetOtpChallenge = async (challengeToken, otp) => {
   const normalizedOtp = String(otp || '').trim();
   if (!/^\d{6}$/.test(normalizedOtp)) {
     return { status: 400, message: 'Enter a valid 6-digit OTP code' };
@@ -114,7 +153,7 @@ const verifyAdminOtpChallenge = async (challengeToken, otp) => {
   ]);
   const record = otpRows[0];
 
-  if (!record || record.used_at_ms !== null) {
+  if (!record || record.used_at_ms !== null || record.verified_at_ms !== null) {
     return { status: 401, message: 'OTP is no longer valid. Please request a new OTP.' };
   }
 
@@ -145,7 +184,7 @@ const verifyAdminOtpChallenge = async (challengeToken, otp) => {
   }
 
   const updateRes = await query(
-    'UPDATE admin_login_otps SET used_at_ms = ? WHERE id = ? AND used_at_ms IS NULL',
+    'UPDATE admin_login_otps SET verified_at_ms = ? WHERE id = ? AND verified_at_ms IS NULL AND used_at_ms IS NULL',
     [Date.now(), record.id]
   );
   if (!updateRes.affectedRows) {
@@ -154,11 +193,11 @@ const verifyAdminOtpChallenge = async (challengeToken, otp) => {
 
   const users = await query('SELECT * FROM users WHERE id = ? LIMIT 1', [decoded.userId]);
   const user = users[0];
-  if (!user || !user.is_active || user.role !== 'admin') {
-    return { status: 403, message: 'Admin account is inactive or unauthorized' };
+  if (!user || !user.is_active) {
+    return { status: 403, message: 'Account is inactive or unauthorized' };
   }
 
-  return { user };
+  return { user, challengeId: record.id };
 };
 
 // POST /api/auth/login
@@ -238,56 +277,148 @@ router.post('/login', async (req, res) => {
   }
 });
 
-// POST /api/auth/forgot-password — Sends Brevo OTP ONLY for the hidden Admin ID
+// POST /api/auth/forgot-password-status — Reveals "Forgot password?" only when ID is valid & within reset limit
+router.post('/forgot-password-status', async (req, res) => {
+  try {
+    const rawId = req.body.employeeId ?? req.body.identifier ?? '';
+    const target = await resolveForgotPasswordTarget(rawId);
+    if (!target) {
+      return res.status(200).json({ canForgotPassword: false });
+    }
+
+    if (target.isAdmin) {
+      return res.status(200).json({ canForgotPassword: true });
+    }
+
+    const usedCount = Number(target.user.forgot_password_count || 0);
+    if (usedCount >= EMPLOYEE_FORGOT_PASSWORD_LIMIT) {
+      return res.status(200).json({
+        canForgotPassword: false,
+        remainingResets: 0,
+      });
+    }
+
+    return res.status(200).json({
+      canForgotPassword: true,
+      remainingResets: EMPLOYEE_FORGOT_PASSWORD_LIMIT - usedCount,
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// POST /api/auth/forgot-password — Sends Brevo OTP to Admin email or eligible Employee email (max 3 resets)
 router.post('/forgot-password', async (req, res) => {
   try {
     const rawId = req.body.employeeId ?? req.body.identifier ?? req.body.email ?? '';
-    const identifier = String(rawId).trim().toLowerCase();
-    if (!identifier) {
-      return res.status(400).json({ message: 'Employee ID is required' });
+    const target = await resolveForgotPasswordTarget(rawId);
+    if (!target) {
+      return res.status(404).json({ message: 'Valid Employee ID not found or inactive.' });
     }
 
-    const { envAdminEmail, expectedAdminId } = getAdminEnvConfig();
-    if (!expectedAdminId || identifier !== expectedAdminId || !envAdminEmail) {
-      return res.status(400).json({
-        message: 'Please contact your Admin to reset your portal password.',
-      });
+    if (!target.isAdmin) {
+      const usedCount = Number(target.user.forgot_password_count || 0);
+      if (usedCount >= EMPLOYEE_FORGOT_PASSWORD_LIMIT) {
+        return res.status(403).json({
+          message: 'Forgot password limit reached. Please contact Admin to reset your password.',
+        });
+      }
     }
 
-    const adminUser = await ensureDefaultAdmin();
-    if (!adminUser || !adminUser.is_active) {
-      return res.status(400).json({
-        message: 'Please contact your Admin to reset your portal password.',
-      });
-    }
-
-    const challenge = await createAndSendAdminOtp(adminUser, envAdminEmail);
+    const challenge = await createAndSendAdminOtp(target.user, target.targetEmail);
     res.status(200).json(challenge);
   } catch (error) {
     res.status(error.statusCode || 500).json({ message: error.message });
   }
 });
 
-// POST /api/auth/reset-password — Verifies Brevo OTP and updates Admin password
+// POST /api/auth/verify-reset-otp — Step 1 of reset: verify 6-digit Brevo OTP before showing new password input
+router.post('/verify-reset-otp', async (req, res) => {
+  try {
+    const { challengeToken, otp } = req.body;
+    if (!challengeToken || !otp) {
+      return res.status(400).json({ message: 'Verification token and 6-digit OTP are required' });
+    }
+
+    const verification = await verifyResetOtpChallenge(challengeToken, otp);
+    if (verification.status) {
+      return res.status(verification.status).json({ message: verification.message });
+    }
+
+    const resetToken = signPasswordResetToken({
+      userId: verification.user.id,
+      challengeId: verification.challengeId,
+    });
+    res.status(200).json({ resetToken });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// POST /api/auth/reset-password — Step 2 of reset: update password & increment employee forgot-password count
 router.post('/reset-password', async (req, res) => {
   try {
-    const { challengeToken, otp, newPassword } = req.body;
-    if (!challengeToken || !otp || !newPassword) {
-      return res.status(400).json({
-        message: 'Verification token, 6-digit OTP, and new password are required',
-      });
+    const { resetToken, newPassword } = req.body;
+    if (!resetToken || !newPassword) {
+      return res.status(400).json({ message: 'Reset token and new password are required' });
     }
     if (String(newPassword).length < 6) {
       return res.status(400).json({ message: 'New password must be at least 6 characters' });
     }
 
-    const verification = await verifyAdminOtpChallenge(challengeToken, otp);
-    if (verification.status) {
-      return res.status(verification.status).json({ message: verification.message });
+    let decoded;
+    try {
+      decoded = verifyPasswordResetToken(resetToken);
+    } catch {
+      return res.status(401).json({ message: 'Reset session expired. Please request a new OTP.' });
+    }
+
+    const otpRows = await query(
+      'SELECT * FROM admin_login_otps WHERE id = ? AND user_id = ? LIMIT 1',
+      [decoded.challengeId, decoded.userId]
+    );
+    const record = otpRows[0];
+    if (!record || record.verified_at_ms === null || record.used_at_ms !== null) {
+      return res.status(401).json({ message: 'Reset session is no longer valid. Please request a new OTP.' });
+    }
+    if (Date.now() > Number(record.expires_at_ms) + 10 * 60 * 1000) {
+      return res.status(401).json({ message: 'Reset session expired. Please request a new OTP.' });
+    }
+
+    const users = await query('SELECT * FROM users WHERE id = ? LIMIT 1', [decoded.userId]);
+    const user = users[0];
+    if (!user || !user.is_active) {
+      return res.status(403).json({ message: 'Account is inactive or unauthorized' });
+    }
+
+    if (user.role === 'employee' && Number(user.forgot_password_count || 0) >= EMPLOYEE_FORGOT_PASSWORD_LIMIT) {
+      return res.status(403).json({
+        message: 'Forgot password limit reached. Please contact Admin to reset your password.',
+      });
+    }
+
+    const consumeRes = await query(
+      'UPDATE admin_login_otps SET used_at_ms = ? WHERE id = ? AND verified_at_ms IS NOT NULL AND used_at_ms IS NULL',
+      [Date.now(), record.id]
+    );
+    if (!consumeRes.affectedRows) {
+      return res.status(401).json({ message: 'Reset session has already been used.' });
     }
 
     const hashed = await bcrypt.hash(String(newPassword), 10);
-    await query('UPDATE users SET password = ? WHERE id = ?', [hashed, verification.user.id]);
+    if (user.role === 'employee') {
+      const empUpdate = await query(
+        'UPDATE users SET password = ?, forgot_password_count = forgot_password_count + 1 WHERE id = ? AND forgot_password_count < ?',
+        [hashed, user.id, EMPLOYEE_FORGOT_PASSWORD_LIMIT]
+      );
+      if (!empUpdate.affectedRows) {
+        return res.status(403).json({
+          message: 'Forgot password limit reached. Please contact Admin to reset your password.',
+        });
+      }
+    } else {
+      await query('UPDATE users SET password = ? WHERE id = ?', [hashed, user.id]);
+    }
 
     res.status(200).json({
       message: 'Password reset successfully. You can now sign in with your new password.',
@@ -314,8 +445,14 @@ router.post('/resend-admin-otp', async (req, res) => {
 
     const users = await query('SELECT * FROM users WHERE id = ? LIMIT 1', [decoded.userId]);
     const user = users[0];
-    if (!user || !user.is_active || user.role !== 'admin') {
-      return res.status(403).json({ message: 'Admin account is inactive or unauthorized' });
+    if (!user || !user.is_active) {
+      return res.status(403).json({ message: 'Account is inactive or unauthorized' });
+    }
+
+    if (user.role === 'employee' && Number(user.forgot_password_count || 0) >= EMPLOYEE_FORGOT_PASSWORD_LIMIT) {
+      return res.status(403).json({
+        message: 'Forgot password limit reached. Please contact Admin to reset your password.',
+      });
     }
 
     const latestRows = await query(
@@ -332,7 +469,8 @@ router.post('/resend-admin-otp', async (req, res) => {
     }
 
     const { envAdminEmail } = getAdminEnvConfig();
-    const challenge = await createAndSendAdminOtp(user, envAdminEmail || user.email);
+    const targetEmail = user.role === 'admin' ? envAdminEmail || user.email : user.email;
+    const challenge = await createAndSendAdminOtp(user, targetEmail);
     res.status(200).json(challenge);
   } catch (error) {
     res.status(error.statusCode || 500).json({ message: error.message });

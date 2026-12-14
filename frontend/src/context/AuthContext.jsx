@@ -66,17 +66,26 @@ export function AuthProvider({ children }) {
         expiresInSeconds: response.data.expiresInSeconds,
       };
     } catch (err) {
-      setError(
-        err.response?.data?.message || 'Please contact your Admin to reset your portal password.'
-      );
+      setError(err.response?.data?.message || 'Unable to send password reset OTP');
       return { ok: false };
     }
   };
 
-  const resetPassword = async ({ challengeToken, otp, newPassword }) => {
+  const verifyResetOtp = async (challengeToken, otp) => {
     try {
       setError(null);
-      const response = await authAPI.resetPassword({ challengeToken, otp, newPassword });
+      const response = await authAPI.verifyResetOtp({ challengeToken, otp });
+      return { ok: true, resetToken: response.data.resetToken };
+    } catch (err) {
+      setError(err.response?.data?.message || 'Invalid or expired OTP');
+      return { ok: false };
+    }
+  };
+
+  const resetPassword = async ({ resetToken, newPassword }) => {
+    try {
+      setError(null);
+      const response = await authAPI.resetPassword({ resetToken, newPassword });
       return { ok: true, message: response.data?.message || 'Password reset successfully.' };
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to reset password');
@@ -128,6 +137,7 @@ export function AuthProvider({ children }) {
         clearError,
         login,
         forgotPassword,
+        verifyResetOtp,
         resetPassword,
         resendAdminOtp,
         logout,

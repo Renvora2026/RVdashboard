@@ -32,6 +32,7 @@ apiClient.interceptors.response.use(
     const isAuthRequest =
       reqUrl.includes('/auth/login') ||
       reqUrl.includes('/auth/forgot-password') ||
+      reqUrl.includes('/auth/verify-reset-otp') ||
       reqUrl.includes('/auth/reset-password') ||
       reqUrl.includes('/auth/resend-admin-otp');
     if (error.response?.status === 401 && !isAuthRequest) {
@@ -48,7 +49,10 @@ apiClient.interceptors.response.use(
 // ========== AUTH API CALLS ==========
 export const authAPI = {
   login: (credentials) => apiClient.post('/auth/login', credentials),
+  forgotPasswordStatus: (employeeId) =>
+    apiClient.post('/auth/forgot-password-status', { employeeId }),
   forgotPassword: (employeeId) => apiClient.post('/auth/forgot-password', { employeeId }),
+  verifyResetOtp: (data) => apiClient.post('/auth/verify-reset-otp', data),
   resetPassword: (data) => apiClient.post('/auth/reset-password', data),
   resendAdminOtp: (challengeToken) =>
     apiClient.post('/auth/resend-admin-otp', { challengeToken }),

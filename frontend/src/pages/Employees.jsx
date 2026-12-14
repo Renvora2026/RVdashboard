@@ -80,13 +80,22 @@ export default function Employees() {
   const filteredEmployees = employees.filter((emp) => matchesEmployeeSearch(emp, searchTerm));
 
   const handleDelete = async (id) => {
-    if (window.confirm('Are you sure you want to deactivate this employee?')) {
+    if (
+      window.confirm(
+        'Are you sure you want to permanently delete this employee and all of their records from the database?'
+      )
+    ) {
       try {
         setError(null);
         await employeeAPI.delete(id);
         setEmployees((current) => current.filter((emp) => emp._id !== id));
+        setAccessMap((current) => {
+          const next = { ...current };
+          delete next[id];
+          return next;
+        });
       } catch (err) {
-        setError(getErrorMessage(err, 'Failed to deactivate employee'));
+        setError(getErrorMessage(err, 'Failed to delete employee'));
       }
     }
   };
@@ -223,15 +232,13 @@ export default function Employees() {
                             >
                               <KeyRound size={18} />
                             </button>
-                            {employee.status === 'active' && (
-                              <button
-                                onClick={() => handleDelete(employee._id)}
-                                className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                                title="Deactivate"
-                              >
-                                <Trash2 size={18} />
-                              </button>
-                            )}
+                            <button
+                              onClick={() => handleDelete(employee._id)}
+                              className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                              title="Delete permanently"
+                            >
+                              <Trash2 size={18} />
+                            </button>
                           </div>
                         </td>
                       </tr>
@@ -500,10 +507,10 @@ function EmployeeForm({ employee, onClose, onSuccess }) {
             disabled={loading}
           >
             <option value="">Select Employee or Intern</option>
-            <option value="Full-Time">Full-Time Employee (RVT - 00E#)</option>
-            <option value="Part-Time">Part-Time Employee (RVT - 00E#)</option>
-            <option value="Contract">Contract Employee (RVT - 00E#)</option>
-            <option value="Intern">Intern (RVT - 00I#)</option>
+            <option value="Full-Time">Full-Time Employee (RVT00E#)</option>
+            <option value="Part-Time">Part-Time Employee (RVT00E#)</option>
+            <option value="Contract">Contract Employee (RVT00E#)</option>
+            <option value="Intern">Intern (RVT00I#)</option>
           </select>
           {errors.employmentType && (
             <p className="text-red-500 text-xs mt-1">{errors.employmentType}</p>
@@ -517,9 +524,9 @@ function EmployeeForm({ employee, onClose, onSuccess }) {
             name="employeeCode"
             placeholder={
               formData.employmentType === 'Intern'
-                ? 'Auto-generated: RVT - 00I# (Intern)'
+                ? 'Auto-generated: RVT00I# (Intern)'
                 : formData.employmentType
-                ? 'Auto-generated: RVT - 00E# (Employee)'
+                ? 'Auto-generated: RVT00E# (Employee)'
                 : 'Select Employee Type first or enter ID'
             }
             className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-renvora-blue"
@@ -529,10 +536,10 @@ function EmployeeForm({ employee, onClose, onSuccess }) {
           />
           <p className="text-[11px] text-gray-500 mt-1">
             {formData.employmentType === 'Intern'
-              ? 'Leave blank to auto-assign RVT - 00I<seq> (Intern)'
+              ? 'Leave blank to auto-assign RVT00I<seq> (Intern)'
               : formData.employmentType
-              ? 'Leave blank to auto-assign RVT - 00E<seq> (Employee)'
-              : 'Choose Employee or Intern to auto-assign RVT - 00E# or RVT - 00I#'}
+              ? 'Leave blank to auto-assign RVT00E<seq> (Employee)'
+              : 'Choose Employee or Intern to auto-assign RVT00E# or RVT00I#'}
           </p>
         </div>
 

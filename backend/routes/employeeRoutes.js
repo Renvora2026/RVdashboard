@@ -1,6 +1,6 @@
 import express from 'express';
 import bcrypt from 'bcryptjs';
-import { query } from '../config/db.js';
+import { getPool, query } from '../config/db.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
 import { mapEmployee } from '../utils/serializers.js';
 
@@ -10,16 +10,18 @@ const VALID_EMPLOYMENT_TYPES = ['Full-Time', 'Part-Time', 'Contract', 'Intern'];
 
 const generateEmployeeCode = async (employmentType = 'Full-Time') => {
   const typeChar = String(employmentType || '').trim().toLowerCase() === 'intern' ? 'I' : 'E';
-  const prefix = `RVT - 00${typeChar}`;
-  const rows = await query('SELECT employee_code FROM employees WHERE employee_code LIKE ?', [
-    `${prefix}%`,
-  ]);
+  const prefix = `RVT00${typeChar}`;
+  const rows = await query(
+    'SELECT employee_code FROM employees WHERE employee_code LIKE ? OR employee_code LIKE ?',
+    [`${prefix}%`, `RVT - 00${typeChar}%`]
+  );
 
+  const codePattern = new RegExp(`^RVT(?:\\s*-\\s*)?00${typeChar}(\\d+)$`, 'i');
   let maxSeq = 0;
   for (const row of rows) {
-    const suffix = String(row.employee_code || '').slice(prefix.length);
-    if (/^\d+$/.test(suffix)) {
-      const num = Number(suffix);
+    const match = String(row.employee_code || '').trim().match(codePattern);
+    if (match) {
+      const num = Number(match[1]);
       if (num > maxSeq) maxSeq = num;
     }
   }
@@ -312,21 +314,37 @@ router.put('/:id', authenticate, requireRole('admin'), async (req, res) => {
   }
 });
 
-// DELETE employee (soft delete, Admin only)
+// DELETE employee permanently from database (Admin only)
 router.delete('/:id', authenticate, requireRole('admin'), async (req, res) => {
+  const conn = await getPool().getConnection();
   try {
-    const existing = await query('SELECT id FROM employees WHERE id = ? LIMIT 1', [req.params.id]);
+    await conn.beginTransaction();
+
+    const [existing] = await conn.execute('SELECT * FROM employees WHERE id = ? LIMIT 1', [
+      req.params.id,
+    ]);
     if (!existing.length) {
+      await conn.rollback();
       return res.status(404).json({ message: 'Employee not found' });
     }
 
-    await query("UPDATE employees SET status = 'inactive' WHERE id = ?", [req.params.id]);
-    await query('UPDATE users SET is_active = 0 WHERE employee_id = ?', [req.params.id]);
+    const deletedEmployee = mapEmployee(existing[0]);
 
-    const rows = await query('SELECT * FROM employees WHERE id = ? LIMIT 1', [req.params.id]);
-    res.status(200).json({ message: 'Employee deactivated successfully', employee: mapEmployee(rows[0]) });
+    await conn.execute("DELETE FROM users WHERE employee_id = ? AND role = 'employee'", [
+      req.params.id,
+    ]);
+    await conn.execute('DELETE FROM employees WHERE id = ?', [req.params.id]);
+
+    await conn.commit();
+    res.status(200).json({
+      message: 'Employee deleted permanently from database',
+      employee: deletedEmployee,
+    });
   } catch (error) {
+    await conn.rollback().catch(() => {});
     res.status(500).json({ message: error.message });
+  } finally {
+    conn.release();
   }
 });
 

@@ -83,17 +83,37 @@ export const ensureDefaultAdmin = async () => {
   const rawEmail = (process.env.DEFAULT_ADMIN_EMAIL || '').trim().toLowerCase();
   const rawPassword = process.env.DEFAULT_ADMIN_PASSWORD || '';
   if (!rawEmail || !rawPassword) {
-    return;
+    return null;
   }
 
-  const existing = await query('SELECT id FROM users WHERE email = ? LIMIT 1', [rawEmail]);
+  const adminName = (process.env.DEFAULT_ADMIN_NAME || 'Admin User').trim();
+  const existing = await query("SELECT * FROM users WHERE role = 'admin' AND email = ? LIMIT 1", [
+    rawEmail,
+  ]);
+
   if (!existing.length) {
     const hashed = await bcrypt.hash(rawPassword, 10);
-    const adminName = (process.env.DEFAULT_ADMIN_NAME || 'Admin User').trim();
-    await query(
+    const result = await query(
       'INSERT INTO users (name, email, password, role, is_active) VALUES (?, ?, ?, ?, ?)',
       [adminName, rawEmail, hashed, 'admin', 1]
     );
     console.log(`Seeded admin account from env: ${rawEmail}`);
+    const created = await query('SELECT * FROM users WHERE id = ? LIMIT 1', [result.insertId]);
+    return created[0] || null;
   }
+
+  const adminUser = existing[0];
+  const matchesEnv = await bcrypt.compare(rawPassword, adminUser.password);
+  if (!matchesEnv || adminUser.name !== adminName || !adminUser.is_active) {
+    const hashed = matchesEnv ? adminUser.password : await bcrypt.hash(rawPassword, 10);
+    await query('UPDATE users SET name = ?, password = ?, is_active = 1 WHERE id = ?', [
+      adminName,
+      hashed,
+      adminUser.id,
+    ]);
+    const updated = await query('SELECT * FROM users WHERE id = ? LIMIT 1', [adminUser.id]);
+    return updated[0] || adminUser;
+  }
+
+  return adminUser;
 };

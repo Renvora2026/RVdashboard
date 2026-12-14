@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import { query } from '../config/db.js';
 import {
   authenticate,
+  ensureDefaultAdmin,
   getJwtSecret,
   requireRole,
   signOtpChallengeToken,
@@ -38,34 +39,14 @@ const maskEmail = (email) => {
   return `${visible}${'*'.repeat(Math.max(local.length - 2, 2))}@${domain}`;
 };
 
-const loadActiveUserWithEmployee = async (normalizedEmail) => {
-  const users = await query('SELECT * FROM users WHERE email = ? LIMIT 1', [normalizedEmail]);
-  const user = users[0];
-  if (!user || !user.is_active) {
-    return { errorStatus: 401, errorMessage: 'Invalid email address' };
-  }
-
-  let employee = null;
-  if (user.employee_id) {
-    const empRows = await query('SELECT * FROM employees WHERE id = ? LIMIT 1', [user.employee_id]);
-    if (empRows[0]) {
-      if (empRows[0].status === 'inactive') {
-        return { errorStatus: 403, errorMessage: 'Employee account is inactive. Contact HR/Admin.' };
-      }
-      employee = mapEmployee(empRows[0]);
-    }
-  }
-
-  return { user, employee };
-};
-
-const createAndSendAdminOtp = async (user) => {
+const createAndSendAdminOtp = async (user, targetEmail) => {
   if (!isBrevoConfigured()) {
     const err = new Error('Brevo email service is not configured. Set BREVO_API_KEY and BREVO_SENDER_EMAIL.');
     err.statusCode = 500;
     throw err;
   }
 
+  const recipientEmail = (targetEmail || user.email || '').trim().toLowerCase();
   const now = Date.now();
   await query('UPDATE admin_login_otps SET used_at_ms = ? WHERE user_id = ? AND used_at_ms IS NULL', [
     now,
@@ -84,7 +65,7 @@ const createAndSendAdminOtp = async (user) => {
   const challengeId = insertResult.insertId;
   try {
     await sendAdminOtpEmail({
-      toEmail: user.email,
+      toEmail: recipientEmail,
       toName: user.name,
       otp,
       expiresInMinutes: Math.round(OTP_TTL_MS / 60000),
@@ -101,64 +82,78 @@ const createAndSendAdminOtp = async (user) => {
     requiresOtp: true,
     challengeToken,
     expiresInSeconds: Math.round(OTP_TTL_MS / 1000),
-    maskedEmail: maskEmail(user.email),
+    maskedEmail: maskEmail(recipientEmail),
   };
 };
 
-// POST /api/auth/check-email (Step 1: validate email exists & is active)
-router.post('/check-email', async (req, res) => {
-  try {
-    const { email } = req.body;
-    if (!email || !String(email).trim()) {
-      return res.status(400).json({ message: 'Email address is required' });
-    }
-
-    const normalizedEmail = String(email).trim().toLowerCase();
-    const { user, errorStatus, errorMessage } = await loadActiveUserWithEmployee(normalizedEmail);
-    if (errorStatus) {
-      return res.status(errorStatus).json({ message: errorMessage });
-    }
-
-    res.status(200).json({
-      email: user.email,
-      requiresOtp: user.role === 'admin',
-    });
-  } catch (error) {
-    res.status(500).json({ message: error.message });
-  }
-});
-
-// POST /api/auth/login (Step 2: verify email + password; admins require Step 3 Brevo OTP)
+// POST /api/auth/login
+// - Employees: Employee ID (employee_code) + Password -> immediate JWT (no OTP)
+// - Admin: .env Admin ID + .env Password -> sends Brevo OTP to DEFAULT_ADMIN_EMAIL
 router.post('/login', async (req, res) => {
   try {
-    const { email, password } = req.body;
-    if (!email || !password) {
-      return res.status(400).json({ message: 'Email and password are required' });
+    const rawId = req.body.employeeId ?? req.body.identifier ?? req.body.email ?? '';
+    const password = req.body.password ?? '';
+    const identifier = String(rawId).trim();
+
+    if (!identifier || !password) {
+      return res.status(400).json({ message: 'Employee ID and password are required' });
     }
 
-    const normalizedEmail = String(email).trim().toLowerCase();
-    const { user, employee, errorStatus, errorMessage } = await loadActiveUserWithEmployee(normalizedEmail);
-    if (errorStatus) {
-      return res.status(errorStatus).json({
-        message: errorStatus === 401 ? 'Invalid email or password' : errorMessage,
-      });
+    const normalizedId = identifier.toLowerCase();
+    const envAdminEmail = (process.env.DEFAULT_ADMIN_EMAIL || '').trim().toLowerCase();
+    const envAdminId = (process.env.DEFAULT_ADMIN_ID || '').trim().toLowerCase();
+    const envAdminPassword = process.env.DEFAULT_ADMIN_PASSWORD || '';
+
+    const expectedAdminId = envAdminId || envAdminEmail;
+
+    // 1. Check hidden Admin login against .env credentials
+    if (expectedAdminId && normalizedId === expectedAdminId) {
+      if (!envAdminEmail || !envAdminPassword || password !== envAdminPassword) {
+        return res.status(401).json({ message: 'Invalid Employee ID or password' });
+      }
+
+      const adminUser = await ensureDefaultAdmin();
+      if (!adminUser || !adminUser.is_active) {
+        return res.status(401).json({ message: 'Invalid Employee ID or password' });
+      }
+
+      const challenge = await createAndSendAdminOtp(adminUser, envAdminEmail);
+      return res.status(200).json(challenge);
+    }
+
+    // 2. Employee login (Employee ID + Password only, no OTP)
+    const empRows = await query(
+      'SELECT * FROM employees WHERE LOWER(employee_code) = ? LIMIT 1',
+      [normalizedId]
+    );
+    const employeeRow = empRows[0];
+    if (!employeeRow) {
+      return res.status(401).json({ message: 'Invalid Employee ID or password' });
+    }
+
+    if (employeeRow.status === 'inactive') {
+      return res.status(403).json({ message: 'Employee account is inactive. Contact HR/Admin.' });
+    }
+
+    const userRows = await query(
+      "SELECT * FROM users WHERE employee_id = ? AND role = 'employee' LIMIT 1",
+      [employeeRow.id]
+    );
+    const user = userRows[0];
+    if (!user || !user.is_active) {
+      return res.status(401).json({ message: 'Invalid Employee ID or password' });
     }
 
     const isMatch = await bcrypt.compare(password, user.password);
     if (!isMatch) {
-      return res.status(401).json({ message: 'Invalid email or password' });
-    }
-
-    if (user.role === 'admin') {
-      const challenge = await createAndSendAdminOtp(user);
-      return res.status(200).json(challenge);
+      return res.status(401).json({ message: 'Invalid Employee ID or password' });
     }
 
     const token = signToken(user);
     res.status(200).json({
       requiresOtp: false,
       token,
-      user: serializeUser(user, employee),
+      user: serializeUser(user, mapEmployee(employeeRow)),
     });
   } catch (error) {
     res.status(error.statusCode || 500).json({ message: error.message });
@@ -278,7 +273,8 @@ router.post('/resend-admin-otp', async (req, res) => {
       }
     }
 
-    const challenge = await createAndSendAdminOtp(user);
+    const envAdminEmail = (process.env.DEFAULT_ADMIN_EMAIL || '').trim().toLowerCase();
+    const challenge = await createAndSendAdminOtp(user, envAdminEmail || user.email);
     res.status(200).json(challenge);
   } catch (error) {
     res.status(error.statusCode || 500).json({ message: error.message });

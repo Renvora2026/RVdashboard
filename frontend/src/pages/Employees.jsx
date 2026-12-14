@@ -753,7 +753,8 @@ function PortalAccessForm({ employee, existingAccess, onClose, onSuccess }) {
     <form onSubmit={handleSubmit} className="space-y-4">
       <div className="bg-gray-50 p-3 rounded-lg text-sm">
         <p className="font-semibold text-gray-800">{employee.name}</p>
-        <p className="text-gray-500">Login Email: {employee.email}</p>
+        <p className="text-gray-600">Employee ID: {employee.employeeCode || '—'}</p>
+        <p className="text-gray-500 text-xs mt-0.5">Email: {employee.email}</p>
       </div>
 
       {error && (

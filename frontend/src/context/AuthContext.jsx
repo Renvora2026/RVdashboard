@@ -40,21 +40,10 @@ export function AuthProvider({ children }) {
 
   const clearError = () => setError(null);
 
-  const checkEmail = async (email) => {
+  const login = async (employeeId, password) => {
     try {
       setError(null);
-      const response = await authAPI.checkEmail(email);
-      return { ok: true, requiresOtp: Boolean(response.data?.requiresOtp) };
-    } catch (err) {
-      setError(err.response?.data?.message || 'Invalid email address');
-      return { ok: false };
-    }
-  };
-
-  const login = async (email, password) => {
-    try {
-      setError(null);
-      const response = await authAPI.login({ email, password });
+      const response = await authAPI.login({ employeeId, password });
       const data = response.data;
       if (data?.requiresOtp) {
         return {
@@ -71,7 +60,7 @@ export function AuthProvider({ children }) {
       setUser(userData);
       return { ok: true, requiresOtp: false };
     } catch (err) {
-      setError(err.response?.data?.message || 'Invalid email or password');
+      setError(err.response?.data?.message || 'Invalid Employee ID or password');
       return { ok: false };
     }
   };
@@ -133,7 +122,6 @@ export function AuthProvider({ children }) {
         loading,
         error,
         clearError,
-        checkEmail,
         login,
         verifyAdminOtp,
         resendAdminOtp,

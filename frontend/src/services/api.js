@@ -31,7 +31,6 @@ apiClient.interceptors.response.use(
     const reqUrl = error.config?.url || '';
     const isAuthRequest =
       reqUrl.includes('/auth/login') ||
-      reqUrl.includes('/auth/check-email') ||
       reqUrl.includes('/auth/verify-admin-otp') ||
       reqUrl.includes('/auth/resend-admin-otp');
     if (error.response?.status === 401 && !isAuthRequest) {
@@ -47,7 +46,6 @@ apiClient.interceptors.response.use(
 
 // ========== AUTH API CALLS ==========
 export const authAPI = {
-  checkEmail: (email) => apiClient.post('/auth/check-email', { email }),
   login: (credentials) => apiClient.post('/auth/login', credentials),
   verifyAdminOtp: (data) => apiClient.post('/auth/verify-admin-otp', data),
   resendAdminOtp: (challengeToken) =>

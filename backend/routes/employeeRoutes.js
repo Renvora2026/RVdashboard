@@ -205,15 +205,26 @@ router.post('/', authenticate, requireRole('admin'), async (req, res) => {
     const newEmployeeId = result.insertId;
 
     if (portalPassword) {
-      const existingUser = await query('SELECT id FROM users WHERE email = ? LIMIT 1', [
-        normalizedEmail,
-      ]);
-      if (!existingUser.length) {
-        const hashed = await bcrypt.hash(portalPassword, 10);
+      const existingUsers = await query(
+        'SELECT id, role, employee_id FROM users WHERE email = ? LIMIT 1',
+        [normalizedEmail]
+      );
+      const hashed = await bcrypt.hash(portalPassword, 10);
+      if (!existingUsers.length) {
         await query(
           'INSERT INTO users (name, email, password, role, employee_id, is_active) VALUES (?, ?, ?, ?, ?, ?)',
           [name.trim(), normalizedEmail, hashed, 'employee', newEmployeeId, 1]
         );
+      } else if (existingUsers[0].role === 'employee') {
+        const linkedEmp = existingUsers[0].employee_id
+          ? await query('SELECT id FROM employees WHERE id = ? LIMIT 1', [existingUsers[0].employee_id])
+          : [];
+        if (!linkedEmp.length) {
+          await query(
+            'UPDATE users SET name = ?, email = ?, password = ?, employee_id = ?, is_active = 1 WHERE id = ?',
+            [name.trim(), normalizedEmail, hashed, newEmployeeId, existingUsers[0].id]
+          );
+        }
       }
     }
 

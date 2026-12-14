@@ -382,16 +382,42 @@ router.post('/employee-access', authenticate, requireRole('admin'), async (req, 
         });
       }
 
-      const byEmail = await query('SELECT id FROM users WHERE email = ? LIMIT 1', [normalizedEmail]);
-      if (byEmail.length) {
-        return res.status(409).json({ message: 'A user account with this email already exists' });
-      }
-
-      const hashed = await bcrypt.hash(password, 10);
-      await query(
-        'INSERT INTO users (name, email, password, role, employee_id, is_active) VALUES (?, ?, ?, ?, ?, ?)',
-        [employee.name, normalizedEmail, hashed, 'employee', employee.id, isActive ? 1 : 0]
+      const byEmail = await query(
+        'SELECT id, role, employee_id FROM users WHERE email = ? LIMIT 1',
+        [normalizedEmail]
       );
+      const hashed = await bcrypt.hash(password, 10);
+
+      if (byEmail.length) {
+        const conflict = byEmail[0];
+        if (conflict.role === 'admin') {
+          return res.status(409).json({
+            message: `This email (${normalizedEmail}) belongs to the Admin account. Use a different email for this employee or for DEFAULT_ADMIN_EMAIL.`,
+          });
+        }
+
+        if (conflict.employee_id && Number(conflict.employee_id) !== Number(employee.id)) {
+          const otherEmp = await query('SELECT id FROM employees WHERE id = ? LIMIT 1', [
+            conflict.employee_id,
+          ]);
+          if (otherEmp.length) {
+            return res.status(409).json({
+              message: 'Another employee already uses this email for portal login',
+            });
+          }
+        }
+
+        // Re-link orphaned employee user account left over from an earlier delete
+        await query(
+          'UPDATE users SET name = ?, email = ?, password = ?, employee_id = ?, is_active = ? WHERE id = ?',
+          [employee.name, normalizedEmail, hashed, employee.id, isActive ? 1 : 0, conflict.id]
+        );
+      } else {
+        await query(
+          'INSERT INTO users (name, email, password, role, employee_id, is_active) VALUES (?, ?, ?, ?, ?, ?)',
+          [employee.name, normalizedEmail, hashed, 'employee', employee.id, isActive ? 1 : 0]
+        );
+      }
     } else {
       if (password) {
         if (password.length < 6) {

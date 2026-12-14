@@ -16,6 +16,7 @@ import {
   CheckCheck,
   Plus,
   Settings2,
+  Info,
 } from 'lucide-react';
 import Modal from '../components/Modal';
 import { chatAPI, SOCKET_URL } from '../services/api';
@@ -115,6 +116,10 @@ export default function Messages() {
   const [error, setError] = useState(null);
   const [isGroupModalOpen, setIsGroupModalOpen] = useState(false);
   const [isManageGroupOpen, setIsManageGroupOpen] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(false);
+  const [loadingInfo, setLoadingInfo] = useState(false);
+  const [messageInfo, setMessageInfo] = useState(null);
+  const [infoError, setInfoError] = useState(null);
 
   const activeConvIdRef = useRef(null);
   const messagesEndRef = useRef(null);
@@ -370,6 +375,21 @@ export default function Messages() {
       URL.revokeObjectURL(url);
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to download file');
+    }
+  };
+
+  const handleOpenMessageInfo = async (messageId) => {
+    setInfoOpen(true);
+    setLoadingInfo(true);
+    setInfoError(null);
+    setMessageInfo(null);
+    try {
+      const res = await chatAPI.getMessageInfo(messageId);
+      setMessageInfo(res.data);
+    } catch (err) {
+      setInfoError(err.response?.data?.message || 'Failed to load message info');
+    } finally {
+      setLoadingInfo(false);
     }
   };
 
@@ -679,12 +699,24 @@ export default function Messages() {
                           )}
 
                           <div
-                            className={`flex items-center justify-end gap-1 mt-1 text-[10px] ${
+                            className={`flex items-center justify-end gap-1.5 mt-1 text-[10px] ${
                               isMine ? 'text-blue-100' : 'text-gray-400'
                             }`}
                           >
                             <span>{m.istTime}</span>
                             {isMine && <ReceiptTicks msg={m} />}
+                            <button
+                              type="button"
+                              onClick={() => handleOpenMessageInfo(m._id)}
+                              className={`p-0.5 rounded-full transition-colors ${
+                                isMine
+                                  ? 'text-blue-100/80 hover:text-white hover:bg-white/15'
+                                  : 'text-gray-400 hover:text-renvora-blue hover:bg-gray-100'
+                              }`}
+                              title="Message info (sent, delivered & read times)"
+                            >
+                              <Info size={12} />
+                            </button>
                           </div>
                         </div>
                       </div>
@@ -801,6 +833,120 @@ export default function Messages() {
           />
         )}
       </Modal>
+
+      {/* WhatsApp-style Message Info Modal */}
+      <Modal
+        isOpen={infoOpen}
+        onClose={() => {
+          setInfoOpen(false);
+          setMessageInfo(null);
+          setInfoError(null);
+        }}
+        title="Message Info"
+      >
+        <MessageInfoContent loading={loadingInfo} error={infoError} info={messageInfo} />
+      </Modal>
+    </div>
+  );
+}
+
+function ReceiptSection({ title, icon, items, emptyText, timeField }) {
+  return (
+    <div className="border border-gray-200 rounded-xl overflow-hidden">
+      <div className="px-3.5 py-2 bg-gray-50 border-b border-gray-200 flex items-center justify-between text-xs font-semibold text-gray-700">
+        <span className="inline-flex items-center gap-1.5">
+          {icon}
+          {title}
+        </span>
+        <span className="text-gray-500">{items.length}</span>
+      </div>
+      {items.length > 0 ? (
+        <div className="divide-y divide-gray-100 max-h-40 overflow-y-auto">
+          {items.map((item) => (
+            <div key={item.userId} className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-sm">
+              <div className="min-w-0">
+                <p className="font-medium text-gray-800 truncate">{item.name}</p>
+                <p className="text-[11px] text-gray-500 truncate">
+                  {item.role === 'admin' ? 'Admin' : item.department || 'Employee'}
+                  {item.employeeCode ? ` · ${item.employeeCode}` : ''}
+                </p>
+              </div>
+              <div className="text-right shrink-0">
+                <p className="text-[11px] font-medium text-gray-700">
+                  {timeField ? item[timeField] || '—' : 'Sent'}
+                </p>
+                {timeField === 'seenIst' && item.deliveredIst && (
+                  <p className="text-[10px] text-gray-400">Delivered {item.deliveredIst}</p>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="px-3.5 py-2.5 text-xs text-gray-400">{emptyText}</p>
+      )}
+    </div>
+  );
+}
+
+function MessageInfoContent({ loading, error, info }) {
+  if (loading) {
+    return <div className="py-8 text-center text-sm text-gray-500">Loading message receipts...</div>;
+  }
+  if (error) {
+    return (
+      <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
+        {error}
+      </div>
+    );
+  }
+  if (!info) return null;
+
+  const previewText =
+    info.message?.body || (info.message?.attachmentName ? `📎 ${info.message.attachmentName}` : '');
+
+  return (
+    <div className="space-y-4">
+      <div className="p-3.5 rounded-xl bg-renvora-surface border border-blue-100 space-y-1.5">
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <span className="font-semibold text-renvora-navy">
+            Sent by {info.sender?.name}
+            {info.sender?.employeeCode ? ` (${info.sender.employeeCode})` : ''}
+          </span>
+          <span className="text-gray-500 shrink-0">{info.sender?.sentIst}</span>
+        </div>
+        {previewText && (
+          <p className="text-sm text-gray-700 whitespace-pre-wrap break-words line-clamp-3">
+            {previewText}
+          </p>
+        )}
+      </div>
+
+      <ReceiptSection
+        title="Read by"
+        icon={<CheckCheck size={14} className="text-sky-500" />}
+        items={info.readBy || []}
+        emptyText="Not read by anyone yet"
+        timeField="seenIst"
+      />
+
+      <ReceiptSection
+        title="Delivered to"
+        icon={<CheckCheck size={14} className="text-gray-400" />}
+        items={info.deliveredTo || []}
+        emptyText="No pending unread deliveries"
+        timeField="deliveredIst"
+      />
+
+      {(info.pending || []).length > 0 && (
+        <ReceiptSection
+          title="Sent (Waiting for delivery)"
+          icon={<Check size={14} className="text-gray-400" />}
+          items={info.pending}
+          emptyText="Delivered to everyone"
+          timeField={null}
+        />
+      )}
     </div>
   );
 }

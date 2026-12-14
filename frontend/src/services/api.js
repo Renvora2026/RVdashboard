@@ -140,6 +140,7 @@ export const chatAPI = {
     apiClient.get(`/chat/files/${messageId}/download`, { responseType: 'blob' }),
   fetchImagePreview: (messageId) =>
     apiClient.get(`/chat/files/${messageId}/download?inline=1`, { responseType: 'blob' }),
+  getMessageInfo: (messageId) => apiClient.get(`/chat/messages/${messageId}/info`),
   markRead: (conversationId) => apiClient.patch(`/chat/conversations/${conversationId}/read`),
   getUnreadCount: () => apiClient.get('/chat/unread-count'),
 };

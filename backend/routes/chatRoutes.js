@@ -54,6 +54,20 @@ const formatIstTime = (dateVal) =>
     .format(new Date(dateVal))
     .toUpperCase()} IST`;
 
+const formatIstDateTime = (dateVal) => {
+  if (!dateVal) return null;
+  const formatted = new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  }).format(new Date(dateVal));
+  return `${formatted.replace(/\b(am|pm)\b/i, (m) => m.toUpperCase())} IST`;
+};
+
 const assertParticipant = async (conversationId, userId) => {
   const rows = await query(
     'SELECT id, is_admin FROM conversation_participants WHERE conversation_id = ? AND user_id = ? LIMIT 1',
@@ -623,6 +637,103 @@ router.post(
     }
   }
 );
+
+// GET /api/chat/messages/:messageId/info — WhatsApp-style sent / delivered / read receipt details
+router.get('/messages/:messageId/info', authenticate, async (req, res) => {
+  try {
+    const messageId = Number(req.params.messageId);
+    if (!messageId) {
+      return res.status(400).json({ message: 'Invalid message ID' });
+    }
+
+    const msgRows = await query(
+      `SELECT m.id, m.conversation_id, m.sender_id, m.body, m.attachment_name, m.created_at,
+              u.name AS sender_name, u.role AS sender_role, e.department AS sender_department, e.employee_code AS sender_code
+       FROM messages m
+       JOIN users u ON u.id = m.sender_id
+       LEFT JOIN employees e ON e.id = u.employee_id
+       WHERE m.id = ?
+       LIMIT 1`,
+      [messageId]
+    );
+    const msg = msgRows[0];
+    if (!msg) {
+      return res.status(404).json({ message: 'Message not found' });
+    }
+
+    const membership = await assertParticipant(msg.conversation_id, req.user.id);
+    if (!membership) {
+      return res.status(403).json({ message: 'Forbidden: you cannot access this message' });
+    }
+
+    const receiptRows = await query(
+      `SELECT mr.user_id, mr.delivered_at, mr.seen_at,
+              u.name, u.role, e.department, e.employee_code
+       FROM message_receipts mr
+       JOIN users u ON u.id = mr.user_id
+       LEFT JOIN employees e ON e.id = u.employee_id
+       WHERE mr.message_id = ?
+       ORDER BY (mr.seen_at IS NULL) ASC, mr.seen_at DESC, (mr.delivered_at IS NULL) ASC, mr.delivered_at DESC, u.name ASC`,
+      [messageId]
+    );
+
+    const readBy = [];
+    const deliveredTo = [];
+    const pending = [];
+
+    for (const r of receiptRows) {
+      const entry = {
+        userId: String(r.user_id),
+        name: r.name,
+        role: r.role,
+        department: r.department || (r.role === 'admin' ? 'Administration' : ''),
+        employeeCode: r.employee_code || '',
+        deliveredAt: r.delivered_at,
+        deliveredIst: formatIstDateTime(r.delivered_at),
+        seenAt: r.seen_at,
+        seenIst: formatIstDateTime(r.seen_at),
+      };
+
+      if (r.seen_at) {
+        readBy.push(entry);
+      } else if (r.delivered_at) {
+        deliveredTo.push(entry);
+      } else {
+        pending.push(entry);
+      }
+    }
+
+    res.status(200).json({
+      message: {
+        _id: String(msg.id),
+        body: msg.body || '',
+        attachmentName: msg.attachment_name || '',
+        sentAt: msg.created_at,
+        sentIst: formatIstDateTime(msg.created_at),
+      },
+      sender: {
+        userId: String(msg.sender_id),
+        name: msg.sender_name,
+        role: msg.sender_role,
+        department: msg.sender_department || (msg.sender_role === 'admin' ? 'Administration' : ''),
+        employeeCode: msg.sender_code || '',
+        sentAt: msg.created_at,
+        sentIst: formatIstDateTime(msg.created_at),
+      },
+      readBy,
+      deliveredTo,
+      pending,
+      counts: {
+        total: receiptRows.length,
+        read: readBy.length,
+        delivered: deliveredTo.length,
+        pending: pending.length,
+      },
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
 
 // GET /api/chat/files/:messageId/download — participant-only authenticated file download
 router.get('/files/:messageId/download', authenticate, async (req, res) => {

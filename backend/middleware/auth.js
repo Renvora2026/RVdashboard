@@ -103,14 +103,8 @@ export const ensureDefaultAdmin = async () => {
   }
 
   const adminUser = existing[0];
-  const matchesEnv = await bcrypt.compare(rawPassword, adminUser.password);
-  if (!matchesEnv || adminUser.name !== adminName || !adminUser.is_active) {
-    const hashed = matchesEnv ? adminUser.password : await bcrypt.hash(rawPassword, 10);
-    await query('UPDATE users SET name = ?, password = ?, is_active = 1 WHERE id = ?', [
-      adminName,
-      hashed,
-      adminUser.id,
-    ]);
+  if (!adminUser.is_active) {
+    await query('UPDATE users SET is_active = 1 WHERE id = ?', [adminUser.id]);
     const updated = await query('SELECT * FROM users WHERE id = ? LIMIT 1', [adminUser.id]);
     return updated[0] || adminUser;
   }

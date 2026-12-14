@@ -44,38 +44,42 @@ export function AuthProvider({ children }) {
     try {
       setError(null);
       const response = await authAPI.login({ employeeId, password });
-      const data = response.data;
-      if (data?.requiresOtp) {
-        return {
-          ok: true,
-          requiresOtp: true,
-          challengeToken: data.challengeToken,
-          maskedEmail: data.maskedEmail,
-          expiresInSeconds: data.expiresInSeconds,
-        };
-      }
-      const { token, user: userData } = data;
-      localStorage.setItem('authToken', token);
-      localStorage.setItem('user', JSON.stringify(userData));
-      setUser(userData);
-      return { ok: true, requiresOtp: false };
-    } catch (err) {
-      setError(err.response?.data?.message || 'Invalid Employee ID or password');
-      return { ok: false };
-    }
-  };
-
-  const verifyAdminOtp = async (challengeToken, otp) => {
-    try {
-      setError(null);
-      const response = await authAPI.verifyAdminOtp({ challengeToken, otp });
       const { token, user: userData } = response.data;
       localStorage.setItem('authToken', token);
       localStorage.setItem('user', JSON.stringify(userData));
       setUser(userData);
       return { ok: true };
     } catch (err) {
-      setError(err.response?.data?.message || 'Invalid or expired OTP');
+      setError(err.response?.data?.message || 'Invalid Employee ID or password');
+      return { ok: false };
+    }
+  };
+
+  const forgotPassword = async (employeeId) => {
+    try {
+      setError(null);
+      const response = await authAPI.forgotPassword(employeeId);
+      return {
+        ok: true,
+        challengeToken: response.data.challengeToken,
+        maskedEmail: response.data.maskedEmail,
+        expiresInSeconds: response.data.expiresInSeconds,
+      };
+    } catch (err) {
+      setError(
+        err.response?.data?.message || 'Please contact your Admin to reset your portal password.'
+      );
+      return { ok: false };
+    }
+  };
+
+  const resetPassword = async ({ challengeToken, otp, newPassword }) => {
+    try {
+      setError(null);
+      const response = await authAPI.resetPassword({ challengeToken, otp, newPassword });
+      return { ok: true, message: response.data?.message || 'Password reset successfully.' };
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to reset password');
       return { ok: false };
     }
   };
@@ -123,7 +127,8 @@ export function AuthProvider({ children }) {
         error,
         clearError,
         login,
-        verifyAdminOtp,
+        forgotPassword,
+        resetPassword,
         resendAdminOtp,
         logout,
         refreshUser,

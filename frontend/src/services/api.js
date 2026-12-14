@@ -31,7 +31,8 @@ apiClient.interceptors.response.use(
     const reqUrl = error.config?.url || '';
     const isAuthRequest =
       reqUrl.includes('/auth/login') ||
-      reqUrl.includes('/auth/verify-admin-otp') ||
+      reqUrl.includes('/auth/forgot-password') ||
+      reqUrl.includes('/auth/reset-password') ||
       reqUrl.includes('/auth/resend-admin-otp');
     if (error.response?.status === 401 && !isAuthRequest) {
       localStorage.removeItem('authToken');
@@ -47,7 +48,8 @@ apiClient.interceptors.response.use(
 // ========== AUTH API CALLS ==========
 export const authAPI = {
   login: (credentials) => apiClient.post('/auth/login', credentials),
-  verifyAdminOtp: (data) => apiClient.post('/auth/verify-admin-otp', data),
+  forgotPassword: (employeeId) => apiClient.post('/auth/forgot-password', { employeeId }),
+  resetPassword: (data) => apiClient.post('/auth/reset-password', data),
   resendAdminOtp: (challengeToken) =>
     apiClient.post('/auth/resend-admin-otp', { challengeToken }),
   getMe: () => apiClient.get('/auth/me'),

@@ -33,20 +33,20 @@ export const sendAdminOtpEmail = async ({ toEmail, toName, otp, expiresInMinutes
         name: toName || 'Admin',
       },
     ],
-    subject: 'Your Renvora Tech Admin Login OTP',
-    textContent: `Hello ${toName || 'Admin'},\n\nYour one-time verification code to sign in to the Renvora Tech Portal is: ${otp}\n\nThis code expires in ${expiresInMinutes} minutes. Do not share it with anyone.\n`,
+    subject: 'Your Renvora Tech Password Reset OTP',
+    textContent: `Hello ${toName || 'Admin'},\n\nYour one-time verification code to reset your Renvora Tech Admin Portal password is: ${otp}\n\nThis code expires in ${expiresInMinutes} minutes. Do not share it with anyone.\n`,
     htmlContent: `
       <div style="font-family: Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px;">
-        <h2 style="margin: 0 0 12px; color: #0f172a;">Renvora Tech — Admin Login Verification</h2>
+        <h2 style="margin: 0 0 12px; color: #0f172a;">Renvora Tech — Password Reset Verification</h2>
         <p style="color: #475569; font-size: 14px; line-height: 1.5;">
           Hello ${safeName},<br />
-          Use the following 6-digit one-time password (OTP) to complete your sign-in:
+          Use the following 6-digit one-time password (OTP) to reset your Admin Portal password:
         </p>
         <div style="margin: 20px 0; padding: 14px 20px; background: #f1f5f9; border-radius: 8px; text-align: center; font-size: 28px; font-weight: 700; letter-spacing: 6px; color: #0f172a;">
           ${safeOtp}
         </div>
         <p style="color: #64748b; font-size: 12px; margin: 0;">
-          This code expires in ${expiresInMinutes} minutes. If you did not attempt to sign in, please reset your password immediately.
+          This code expires in ${expiresInMinutes} minutes. If you did not request a password reset, you can safely ignore this email.
         </p>
       </div>
     `,

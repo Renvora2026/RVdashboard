@@ -2,10 +2,14 @@
   "name": "employee-management-backend",
   "version": "1.0.0",
   "description": "Employee Management System - Backend",
-  "main": "server.js",
+  "main": "server.cjs",
   "type": "module",
+  "engines": {
+    "node": ">=18.0.0"
+  },
   "scripts": {
-    "start": "node server.js",
+    "build": "node --check server.js && node --check server.cjs",
+    "start": "node server.cjs",
     "dev": "nodemon server.js",
     "migrate": "node database/runMigrations.js"
   },

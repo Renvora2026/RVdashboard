@@ -6,6 +6,17 @@ export const SOCKET_URL =
   import.meta.env?.VITE_SOCKET_URL ||
   (API_BASE_URL.startsWith('http') ? API_BASE_URL.replace(/\/api\/?$/, '') : undefined);
 
+export const resolveAssetUrl = (url) => {
+  if (!url) return '';
+  if (/^https?:\/\//i.test(url) || url.startsWith('blob:') || url.startsWith('data:')) {
+    return url;
+  }
+  if (url.startsWith('/api') && SOCKET_URL) {
+    return `${SOCKET_URL}${url}`;
+  }
+  return url;
+};
+
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
   timeout: 10000,
@@ -57,6 +68,14 @@ export const authAPI = {
   resendAdminOtp: (challengeToken) =>
     apiClient.post('/auth/resend-admin-otp', { challengeToken }),
   getMe: () => apiClient.get('/auth/me'),
+  updateProfilePicture: (file) => {
+    const formData = new FormData();
+    formData.append('avatar', file);
+    return apiClient.put('/auth/profile-picture', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+  },
+  removeProfilePicture: () => apiClient.delete('/auth/profile-picture'),
   changePassword: (data) => apiClient.put('/auth/change-password', data),
   getEmployeeAccessMap: () => apiClient.get('/auth/employee-access'),
   setEmployeeAccess: (data) => apiClient.post('/auth/employee-access', data),
@@ -166,6 +185,8 @@ export const aiAPI = {
 export const settingsAPI = {
   get: () => apiClient.get('/settings'),
   update: (data) => apiClient.put('/settings', data),
+  getStorageStats: () => apiClient.get('/settings/storage'),
+  cleanupOrphanStorage: () => apiClient.post('/settings/storage/cleanup-orphans'),
 };
 
 // ========== NOTIFICATIONS API CALLS ==========

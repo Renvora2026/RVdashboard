@@ -1,6 +1,9 @@
+import fs from 'fs';
+import path from 'path';
 import crypto from 'crypto';
 import express from 'express';
 import bcrypt from 'bcryptjs';
+import multer from 'multer';
 import { query } from '../config/db.js';
 import {
   authenticate,
@@ -15,8 +18,25 @@ import {
 } from '../middleware/auth.js';
 import { mapEmployee } from '../utils/serializers.js';
 import { isBrevoConfigured, sendAdminOtpEmail } from '../utils/brevoMailer.js';
+import {
+  deleteAvatarFile,
+  getAvatarUploadDir,
+  saveAvatarFile,
+} from '../utils/avatarStorage.js';
 
 const router = express.Router();
+
+const avatarUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB max
+  fileFilter: (_req, file, cb) => {
+    const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+    if (!allowed.includes(String(file.mimetype || '').toLowerCase())) {
+      return cb(new Error('Only JPG, PNG, WebP, or GIF images are allowed'));
+    }
+    cb(null, true);
+  },
+});
 
 const OTP_TTL_MS = 10 * 60 * 1000;
 const OTP_MAX_ATTEMPTS = 5;
@@ -28,6 +48,7 @@ const serializeUser = (user, employee = null) => ({
   name: user.name,
   email: user.email,
   role: user.role,
+  avatarUrl: user.avatar_url || '',
   employeeId: user.employee_id ? String(user.employee_id) : null,
   employee,
 });
@@ -481,7 +502,7 @@ router.post('/resend-admin-otp', async (req, res) => {
 router.get('/me', authenticate, async (req, res) => {
   try {
     const users = await query(
-      'SELECT id, name, email, role, employee_id, is_active FROM users WHERE id = ? LIMIT 1',
+      'SELECT id, name, email, role, employee_id, is_active, avatar_url FROM users WHERE id = ? LIMIT 1',
       [req.user.userId]
     );
     const user = users[0];
@@ -492,10 +513,102 @@ router.get('/me', authenticate, async (req, res) => {
     let employee = null;
     if (user.employee_id) {
       const empRows = await query('SELECT * FROM employees WHERE id = ? LIMIT 1', [user.employee_id]);
-      if (empRows[0]) employee = mapEmployee(empRows[0]);
+      if (empRows[0]) employee = mapEmployee({ ...empRows[0], avatar_url: user.avatar_url });
     }
 
     res.status(200).json({ user: serializeUser(user, employee) });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// GET /api/auth/avatars/:fileName — Serve user profile pictures stored under Hostinger UPLOAD_DIR
+router.get('/avatars/:fileName', (req, res) => {
+  const safeName = path.basename(String(req.params.fileName || ''));
+  if (!safeName || safeName !== req.params.fileName) {
+    return res.status(400).json({ message: 'Invalid avatar filename' });
+  }
+  const fullPath = path.join(getAvatarUploadDir(), safeName);
+  if (!fs.existsSync(fullPath)) {
+    return res.status(404).json({ message: 'Avatar not found' });
+  }
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+  return res.sendFile(fullPath);
+});
+
+// PUT /api/auth/profile-picture — Upload square profile picture into persistent Hostinger storage
+router.put('/profile-picture', authenticate, (req, res) => {
+  avatarUpload.single('avatar')(req, res, async (uploadErr) => {
+    if (uploadErr) {
+      return res.status(400).json({ message: uploadErr.message || 'Invalid image upload' });
+    }
+    try {
+      if (!req.file) {
+        return res.status(400).json({ message: 'Please select an image file to upload' });
+      }
+
+      const existingRows = await query(
+        'SELECT avatar_url, avatar_public_id FROM users WHERE id = ? LIMIT 1',
+        [req.user.userId]
+      );
+      const previousFile = existingRows[0]?.avatar_public_id || existingRows[0]?.avatar_url || '';
+
+      const { fileName, avatarUrl } = saveAvatarFile({
+        buffer: req.file.buffer,
+        mimeType: req.file.mimetype,
+        userId: req.user.userId,
+      });
+
+      await query('UPDATE users SET avatar_url = ?, avatar_public_id = ? WHERE id = ?', [
+        avatarUrl,
+        fileName,
+        req.user.userId,
+      ]);
+
+      if (previousFile && path.basename(previousFile) !== fileName) {
+        deleteAvatarFile(previousFile);
+      }
+
+      const users = await query(
+        'SELECT id, name, email, role, employee_id, is_active, avatar_url FROM users WHERE id = ? LIMIT 1',
+        [req.user.userId]
+      );
+      const updatedUser = users[0];
+      res.status(200).json({
+        message: 'Profile picture updated successfully',
+        avatarUrl,
+        user: updatedUser ? serializeUser(updatedUser, null) : null,
+      });
+    } catch (error) {
+      res.status(500).json({ message: error.message || 'Failed to upload profile picture' });
+    }
+  });
+});
+
+// DELETE /api/auth/profile-picture — Remove current user's profile picture
+router.delete('/profile-picture', authenticate, async (req, res) => {
+  try {
+    const users = await query(
+      'SELECT id, name, email, role, employee_id, is_active, avatar_url, avatar_public_id FROM users WHERE id = ? LIMIT 1',
+      [req.user.userId]
+    );
+    const current = users[0];
+    if (!current) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    deleteAvatarFile(current.avatar_public_id || current.avatar_url);
+
+    await query("UPDATE users SET avatar_url = '', avatar_public_id = '' WHERE id = ?", [
+      req.user.userId,
+    ]);
+
+    res.status(200).json({
+      message: 'Profile picture removed',
+      avatarUrl: '',
+      user: serializeUser({ ...current, avatar_url: '' }, null),
+    });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }

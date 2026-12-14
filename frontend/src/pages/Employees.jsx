@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Search, Plus, Edit2, Trash2, Eye, AlertCircle, KeyRound, CheckCircle2 } from 'lucide-react';
 import Modal from '../components/Modal';
+import SquareAvatar from '../components/SquareAvatar';
 import { employeeAPI, authAPI } from '../services/api';
 import { validateEmployeeForm } from '../utils/validation';
 import { formatCurrency } from '../utils/formatters';
@@ -172,10 +173,15 @@ export default function Employees() {
                     return (
                       <tr key={employee._id} className="border-b border-gray-200 hover:bg-gray-50">
                         <td className="px-6 py-4">
-                          <div className="text-sm font-semibold text-gray-800">{employee.name}</div>
-                          <div className="text-xs text-gray-500">
-                            {employee.email}
-                            {employee.employeeCode ? ` · ${employee.employeeCode}` : ''}
+                          <div className="flex items-center gap-3">
+                            <SquareAvatar src={employee.avatarUrl} name={employee.name} size="sm" />
+                            <div>
+                              <div className="text-sm font-semibold text-gray-800">{employee.name}</div>
+                              <div className="text-xs text-gray-500">
+                                {employee.email}
+                                {employee.employeeCode ? ` · ${employee.employeeCode}` : ''}
+                              </div>
+                            </div>
                           </div>
                         </td>
                         <td className="px-6 py-4 text-sm">
@@ -260,7 +266,22 @@ export default function Employees() {
       {/* View Modal */}
       <Modal isOpen={isViewModalOpen} onClose={() => setIsViewModalOpen(false)} title="Employee Personal & HR Details">
         {selectedEmployee && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 text-sm">
+          <div className="space-y-5">
+            <div className="flex items-center gap-4 pb-4 border-b border-gray-100">
+              <SquareAvatar src={selectedEmployee.avatarUrl} name={selectedEmployee.name} size="lg" />
+              <div>
+                <h3 className="text-lg font-bold text-gray-900">{selectedEmployee.name}</h3>
+                <p className="text-sm text-gray-500">
+                  {selectedEmployee.role} · {selectedEmployee.department}
+                </p>
+                {selectedEmployee.employeeCode && (
+                  <p className="text-xs font-semibold text-renvora-blue mt-0.5">
+                    {selectedEmployee.employeeCode}
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5 text-sm">
             <div>
               <label className="block font-medium text-gray-500">Employee Code</label>
               <p className="font-semibold text-gray-800 mt-0.5">{selectedEmployee.employeeCode || '—'}</p>
@@ -318,6 +339,7 @@ export default function Employees() {
               ) : (
                 <p className="text-gray-400">Not provided</p>
               )}
+            </div>
             </div>
           </div>
         )}

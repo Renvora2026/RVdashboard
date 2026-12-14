@@ -110,6 +110,7 @@ const mapMessageRow = (row) => {
     senderId: String(row.sender_id),
     senderName: row.sender_name,
     senderRole: row.sender_role,
+    senderAvatar: row.sender_avatar || '',
     body: row.body || '',
     attachment: row.attachment_path
       ? {
@@ -237,7 +238,7 @@ const loadConversationsForUser = async (userId, onlineMap, onlyConvId = null) =>
   const placeholders = convIds.map(() => '?').join(',');
   const participantRows = await query(
     `SELECT cp.conversation_id, cp.user_id, cp.is_admin,
-            u.name, u.email, u.role, e.department, e.role AS job_role, e.employee_code
+            u.name, u.email, u.role, u.avatar_url, e.department, e.role AS job_role, e.employee_code
      FROM conversation_participants cp
      JOIN users u ON u.id = cp.user_id
      LEFT JOIN employees e ON e.id = u.employee_id
@@ -254,6 +255,7 @@ const loadConversationsForUser = async (userId, onlineMap, onlyConvId = null) =>
       name: p.name,
       email: p.email,
       role: p.role,
+      avatarUrl: p.avatar_url || '',
       isAdmin: Boolean(p.is_admin),
       department: p.department || (p.role === 'admin' ? 'Administration' : ''),
       jobRole: p.job_role || (p.role === 'admin' ? 'Administrator' : 'Employee'),
@@ -291,7 +293,7 @@ router.get('/users', authenticate, async (req, res) => {
   try {
     const onlineMap = getOnlineMap(req);
     const rows = await query(
-      `SELECT u.id, u.name, u.email, u.role, u.employee_id,
+      `SELECT u.id, u.name, u.email, u.role, u.employee_id, u.avatar_url,
               e.department, e.role AS job_role, e.employee_code
        FROM users u
        LEFT JOIN employees e ON e.id = u.employee_id
@@ -308,6 +310,7 @@ router.get('/users', authenticate, async (req, res) => {
         name: u.name,
         email: u.email,
         role: u.role,
+        avatarUrl: u.avatar_url || '',
         department: u.department || (u.role === 'admin' ? 'Administration' : ''),
         jobRole: u.job_role || (u.role === 'admin' ? 'Administrator' : 'Employee'),
         employeeCode: u.employee_code || '',
@@ -540,7 +543,7 @@ router.get('/conversations/:id/messages', authenticate, requireConversationParti
     await markConversationMessagesSeen(convId, req.user.id, io);
 
     const rows = await query(
-      `SELECT m.*, u.name AS sender_name, u.role AS sender_role,
+      `SELECT m.*, u.name AS sender_name, u.role AS sender_role, u.avatar_url AS sender_avatar,
               (SELECT COUNT(*) FROM message_receipts mr WHERE mr.message_id = m.id) AS total_recipients,
               (SELECT COUNT(*) FROM message_receipts mr WHERE mr.message_id = m.id AND mr.delivered_at IS NOT NULL) AS delivered_count,
               (SELECT COUNT(*) FROM message_receipts mr WHERE mr.message_id = m.id AND mr.seen_at IS NOT NULL) AS seen_count
@@ -615,7 +618,7 @@ router.post(
       }
 
       const msgRows = await query(
-        `SELECT m.*, u.name AS sender_name, u.role AS sender_role,
+        `SELECT m.*, u.name AS sender_name, u.role AS sender_role, u.avatar_url AS sender_avatar,
                 ? AS total_recipients, ? AS delivered_count, 0 AS seen_count
          FROM messages m JOIN users u ON u.id = m.sender_id
          WHERE m.id = ? LIMIT 1`,
@@ -648,7 +651,7 @@ router.get('/messages/:messageId/info', authenticate, async (req, res) => {
 
     const msgRows = await query(
       `SELECT m.id, m.conversation_id, m.sender_id, m.body, m.attachment_name, m.created_at,
-              u.name AS sender_name, u.role AS sender_role, e.department AS sender_department, e.employee_code AS sender_code
+              u.name AS sender_name, u.role AS sender_role, u.avatar_url AS sender_avatar, e.department AS sender_department, e.employee_code AS sender_code
        FROM messages m
        JOIN users u ON u.id = m.sender_id
        LEFT JOIN employees e ON e.id = u.employee_id
@@ -668,7 +671,7 @@ router.get('/messages/:messageId/info', authenticate, async (req, res) => {
 
     const receiptRows = await query(
       `SELECT mr.user_id, mr.delivered_at, mr.seen_at,
-              u.name, u.role, e.department, e.employee_code
+              u.name, u.role, u.avatar_url, e.department, e.employee_code
        FROM message_receipts mr
        JOIN users u ON u.id = mr.user_id
        LEFT JOIN employees e ON e.id = u.employee_id
@@ -686,6 +689,7 @@ router.get('/messages/:messageId/info', authenticate, async (req, res) => {
         userId: String(r.user_id),
         name: r.name,
         role: r.role,
+        avatarUrl: r.avatar_url || '',
         department: r.department || (r.role === 'admin' ? 'Administration' : ''),
         employeeCode: r.employee_code || '',
         deliveredAt: r.delivered_at,
@@ -715,6 +719,7 @@ router.get('/messages/:messageId/info', authenticate, async (req, res) => {
         userId: String(msg.sender_id),
         name: msg.sender_name,
         role: msg.sender_role,
+        avatarUrl: msg.sender_avatar || '',
         department: msg.sender_department || (msg.sender_role === 'admin' ? 'Administration' : ''),
         employeeCode: msg.sender_code || '',
         sentAt: msg.created_at,

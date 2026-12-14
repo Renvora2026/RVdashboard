@@ -4,6 +4,7 @@ export const mapEmployee = (row) => {
     _id: String(row.id),
     id: row.id,
     employeeCode: row.employee_code || '',
+    avatarUrl: row.avatar_url || '',
     name: row.name,
     email: row.email,
     phone: row.phone,

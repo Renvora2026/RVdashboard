@@ -1,12 +1,17 @@
 import React, { useEffect, useState } from 'react';
-import { Settings as SettingsIcon, Bell, Lock, User } from 'lucide-react';
+import { Settings as SettingsIcon, Bell, Lock, User, HardDrive, Trash2 } from 'lucide-react';
 import { settingsAPI, authAPI } from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import SquareAvatar from '../components/SquareAvatar';
+import ProfilePictureModal from '../components/ProfilePictureModal';
 
 export default function Settings() {
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
   const [activeTab, setActiveTab] = useState('notifications');
+  const [isAvatarModalOpen, setIsAvatarModalOpen] = useState(false);
+  const [storageStats, setStorageStats] = useState(null);
+  const [loadingStorage, setLoadingStorage] = useState(false);
 
   const [settings, setSettings] = useState({
     notificationsEnabled: true,
@@ -51,6 +56,55 @@ export default function Settings() {
 
     loadSettings();
   }, [user]);
+
+  useEffect(() => {
+    if (activeTab === 'storage' && isAdmin) {
+      loadStorageStats();
+    }
+  }, [activeTab, isAdmin]);
+
+  const loadStorageStats = async () => {
+    try {
+      setLoadingStorage(true);
+      const res = await settingsAPI.getStorageStats();
+      setStorageStats(res.data);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Unable to load storage stats');
+    } finally {
+      setLoadingStorage(false);
+    }
+  };
+
+  const handleCleanupOrphans = async () => {
+    try {
+      setSaving(true);
+      setMessage('');
+      setError(null);
+      const res = await settingsAPI.cleanupOrphanStorage();
+      setStorageStats((prev) => ({
+        ...prev,
+        chat: res.data.chat,
+        avatars: res.data.avatars,
+        totalBytes: (res.data.chat?.totalBytes || 0) + (res.data.avatars?.totalBytes || 0),
+      }));
+      setMessage(
+        `Cleaned ${res.data.deletedFiles} unused file(s), freed ${(
+          (res.data.freedBytes || 0) /
+          (1024 * 1024)
+        ).toFixed(2)} MB.`
+      );
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to clean unused files');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const formatStorageBytes = (bytes = 0) => {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  };
 
   const applyTheme = (enabled) => {
     if (enabled) {
@@ -197,6 +251,20 @@ export default function Settings() {
                 <User size={18} />
                 Account Info
               </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('storage')}
+                  className={`w-full text-left px-4 py-3 rounded-lg font-medium flex items-center gap-2 transition-colors ${
+                    activeTab === 'storage'
+                      ? 'bg-blue-50 text-renvora-blue dark:bg-slate-700 dark:text-white'
+                      : 'hover:bg-gray-50 text-gray-700 dark:hover:bg-slate-700 dark:text-slate-200'
+                  }`}
+                >
+                  <HardDrive size={18} />
+                  Hostinger Storage
+                </button>
+              )}
             </nav>
           </div>
         </div>
@@ -368,6 +436,25 @@ export default function Settings() {
                   </p>
                 </div>
 
+                <div className="flex items-center gap-4 p-4 rounded-xl bg-gray-50 dark:bg-slate-800/60 border border-gray-200 dark:border-slate-700">
+                  <SquareAvatar src={user?.avatarUrl} name={user?.name} size="lg" />
+                  <div>
+                    <p className="text-sm font-semibold text-gray-900 dark:text-slate-100">
+                      Profile Picture
+                    </p>
+                    <p className="text-xs text-gray-500 dark:text-slate-400 mt-0.5">
+                      Square avatar stored in Hostinger UPLOAD_DIR storage and visible across chats &amp; directory.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setIsAvatarModalOpen(true)}
+                      className="mt-2 px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-renvora-blue text-white hover:bg-renvora-deep transition-colors"
+                    >
+                      {user?.avatarUrl ? 'Change Profile Picture' : 'Upload Profile Picture'}
+                    </button>
+                  </div>
+                </div>
+
                 <div>
                   <label className="block text-sm font-medium text-gray-700 dark:text-slate-300">
                     Account Name
@@ -408,9 +495,90 @@ export default function Settings() {
                 )}
               </div>
             )}
+            {activeTab === 'storage' && isAdmin && (
+              <div className="space-y-5">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <h2 className="text-xl font-bold text-gray-900 dark:text-slate-100">
+                      Hostinger Storage Usage
+                    </h2>
+                    <p className="text-sm text-gray-600 dark:text-slate-300 mt-1">
+                      Monitor disk usage of your persistent Hostinger `UPLOAD_DIR` folders.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={loadStorageStats}
+                    disabled={loadingStorage}
+                    className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-gray-300 hover:bg-gray-50 dark:border-slate-700 dark:hover:bg-slate-700"
+                  >
+                    {loadingStorage ? 'Refreshing...' : 'Refresh'}
+                  </button>
+                </div>
+
+                {storageStats && (
+                  <>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="p-4 rounded-xl border border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-900/50">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">
+                          Chat Attachments
+                        </p>
+                        <p className="text-2xl font-bold text-gray-900 dark:text-slate-100 mt-1">
+                          {formatStorageBytes(storageStats.chat?.totalBytes)}
+                        </p>
+                        <p className="text-xs text-gray-600 dark:text-slate-400 mt-1">
+                          {storageStats.chat?.fileCount || 0} file(s)
+                        </p>
+                        <p className="text-[11px] text-gray-400 mt-2 break-all">
+                          {storageStats.chat?.path}
+                        </p>
+                      </div>
+
+                      <div className="p-4 rounded-xl border border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-900/50">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">
+                          Profile Pictures
+                        </p>
+                        <p className="text-2xl font-bold text-gray-900 dark:text-slate-100 mt-1">
+                          {formatStorageBytes(storageStats.avatars?.totalBytes)}
+                        </p>
+                        <p className="text-xs text-gray-600 dark:text-slate-400 mt-1">
+                          {storageStats.avatars?.fileCount || 0} file(s)
+                        </p>
+                        <p className="text-[11px] text-gray-400 mt-2 break-all">
+                          {storageStats.avatars?.path}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-gray-200 dark:border-slate-700">
+                      <p className="text-sm font-medium text-gray-700 dark:text-slate-300">
+                        Total Used:{' '}
+                        <span className="font-bold text-renvora-blue">
+                          {formatStorageBytes(storageStats.totalBytes)}
+                        </span>
+                      </p>
+                      <button
+                        type="button"
+                        onClick={handleCleanupOrphans}
+                        disabled={saving}
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-red-50 text-red-700 hover:bg-red-100 border border-red-200 text-xs font-semibold transition-colors disabled:opacity-50"
+                      >
+                        <Trash2 size={14} />
+                        Clean Unused Orphan Files
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>
+
+      <ProfilePictureModal
+        isOpen={isAvatarModalOpen}
+        onClose={() => setIsAvatarModalOpen(false)}
+      />
     </div>
   );
 }

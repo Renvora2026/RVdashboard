@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { Bell, User, LogOut, Settings, MessageSquare } from 'lucide-react';
+import { Bell, LogOut, Settings, MessageSquare, Camera } from 'lucide-react';
 import { io } from 'socket.io-client';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { notificationAPI, chatAPI, SOCKET_URL } from '../services/api';
+import SquareAvatar from './SquareAvatar';
+import ProfilePictureModal from './ProfilePictureModal';
 
 export default function Navbar() {
   const { user, logout } = useAuth();
@@ -11,6 +13,7 @@ export default function Navbar() {
   const [notifications, setNotifications] = useState([]);
   const [showNotifications, setShowNotifications] = useState(false);
   const [unreadChatCount, setUnreadChatCount] = useState(0);
+  const [isAvatarModalOpen, setIsAvatarModalOpen] = useState(false);
 
   const fetchUnreadCount = async () => {
     try {
@@ -153,16 +156,24 @@ export default function Navbar() {
         {/* Divider */}
         <div className="w-px h-6 bg-gray-200 dark:bg-slate-700"></div>
 
-        {/* Profile Section */}
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 bg-gradient-to-br from-renvora-blue to-renvora-cyan rounded-full flex items-center justify-center shadow-sm">
-            <User size={18} className="text-white" />
+        {/* Profile Section (click to update square profile picture) */}
+        <button
+          type="button"
+          onClick={() => setIsAvatarModalOpen(true)}
+          className="group flex items-center gap-3 p-1 pr-2 rounded-lg hover:bg-gray-100 dark:hover:bg-slate-800 transition-colors text-left"
+          title="Update profile picture"
+        >
+          <div className="relative">
+            <SquareAvatar src={user?.avatarUrl} name={user?.name} size="sm" />
+            <span className="absolute -bottom-1 -right-1 w-4 h-4 rounded bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity shadow-sm">
+              <Camera size={10} className="text-renvora-blue" />
+            </span>
           </div>
           <div className="hidden sm:block">
             <p className="text-sm font-medium text-gray-800 dark:text-slate-100">{user?.name || 'User'}</p>
             <p className="text-xs text-gray-500 dark:text-slate-400 capitalize">{user?.role || 'Administrator'}</p>
           </div>
-        </div>
+        </button>
 
         {/* Logout */}
         <button
@@ -173,6 +184,11 @@ export default function Navbar() {
           <LogOut size={20} className="text-red-500" />
         </button>
       </div>
+
+      <ProfilePictureModal
+        isOpen={isAvatarModalOpen}
+        onClose={() => setIsAvatarModalOpen(false)}
+      />
     </nav>
   );
 }

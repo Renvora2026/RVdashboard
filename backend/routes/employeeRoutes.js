@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import { getPool, query } from '../config/db.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
 import { mapEmployee } from '../utils/serializers.js';
+import { deleteAvatarFile } from '../utils/avatarStorage.js';
 
 const router = express.Router();
 
@@ -41,13 +42,18 @@ router.get('/', authenticate, async (req, res) => {
 
     if (req.user.role === 'employee') {
       const rows = await query(
-        `SELECT id, employee_code, name, email, department, role, employment_type, work_from_home, status
-         FROM employees ${whereClause} ORDER BY name ASC`
+        `SELECT e.id, e.employee_code, e.name, e.email, e.department, e.role, e.employment_type, e.work_from_home, e.status,
+                u.avatar_url
+         FROM employees e
+         LEFT JOIN users u ON u.employee_id = e.id AND u.role = 'employee'
+         ${whereClause ? whereClause.replace(/\bstatus\b/g, 'e.status') : ''}
+         ORDER BY e.name ASC`
       );
       return res.status(200).json(
         rows.map((r) => ({
           _id: String(r.id),
           employeeCode: r.employee_code || '',
+          avatarUrl: r.avatar_url || '',
           name: r.name,
           email: r.email,
           department: r.department,
@@ -59,7 +65,14 @@ router.get('/', authenticate, async (req, res) => {
       );
     }
 
-    const rows = await query(`SELECT * FROM employees ${whereClause} ORDER BY created_at DESC`);
+    const adminWhere = whereClause ? whereClause.replace(/\bstatus\b/g, 'e.status') : '';
+    const rows = await query(
+      `SELECT e.*, u.avatar_url
+       FROM employees e
+       LEFT JOIN users u ON u.employee_id = e.id AND u.role = 'employee'
+       ${adminWhere}
+       ORDER BY e.created_at DESC`
+    );
     res.status(200).json(rows.map(mapEmployee));
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -341,12 +354,21 @@ router.delete('/:id', authenticate, requireRole('admin'), async (req, res) => {
 
     const deletedEmployee = mapEmployee(existing[0]);
 
+    const [linkedUsers] = await conn.execute(
+      "SELECT avatar_url, avatar_public_id FROM users WHERE employee_id = ? AND role = 'employee'",
+      [req.params.id]
+    );
+
     await conn.execute("DELETE FROM users WHERE employee_id = ? AND role = 'employee'", [
       req.params.id,
     ]);
     await conn.execute('DELETE FROM employees WHERE id = ?', [req.params.id]);
 
     await conn.commit();
+
+    for (const u of linkedUsers) {
+      deleteAvatarFile(u.avatar_public_id || u.avatar_url);
+    }
     res.status(200).json({
       message: 'Employee deleted permanently from database',
       employee: deletedEmployee,
@@ -366,7 +388,13 @@ router.get('/:id', authenticate, async (req, res) => {
       return res.status(403).json({ message: 'Forbidden: you can only view your own details' });
     }
 
-    const rows = await query('SELECT * FROM employees WHERE id = ? LIMIT 1', [req.params.id]);
+    const rows = await query(
+      `SELECT e.*, u.avatar_url
+       FROM employees e
+       LEFT JOIN users u ON u.employee_id = e.id AND u.role = 'employee'
+       WHERE e.id = ? LIMIT 1`,
+      [req.params.id]
+    );
     if (!rows[0]) {
       return res.status(404).json({ message: 'Employee not found' });
     }

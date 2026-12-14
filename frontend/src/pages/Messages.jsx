@@ -19,6 +19,7 @@ import {
   Info,
 } from 'lucide-react';
 import Modal from '../components/Modal';
+import SquareAvatar from '../components/SquareAvatar';
 import { chatAPI, SOCKET_URL } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 
@@ -485,22 +486,20 @@ export default function Messages() {
                         >
                           <div className="flex items-center gap-3 min-w-0">
                             <div className="relative shrink-0">
-                              <div
-                                className={`w-9 h-9 rounded-full flex items-center justify-center text-white text-xs font-bold ${
-                                  isGroup
-                                    ? 'bg-gradient-to-br from-slate-700 to-renvora-blue'
-                                    : 'bg-gradient-to-br from-renvora-blue to-renvora-cyan'
-                                }`}
-                              >
-                                {isGroup ? (
+                              {isGroup ? (
+                                <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-slate-700 to-renvora-blue flex items-center justify-center text-white text-xs font-bold">
                                   <Users size={16} />
-                                ) : (
-                                  conv.name?.slice(0, 2).toUpperCase()
-                                )}
-                              </div>
+                                </div>
+                              ) : (
+                                <SquareAvatar
+                                  src={conv.peer?.avatarUrl}
+                                  name={conv.name}
+                                  size="sm"
+                                />
+                              )}
                               {!isGroup && conv.peer && (
                                 <span
-                                  className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full ring-2 ring-white ${
+                                  className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full ring-2 ring-white ${
                                     conv.peer.online ? 'bg-green-500' : 'bg-gray-300'
                                   }`}
                                 />
@@ -553,11 +552,14 @@ export default function Messages() {
                         className="w-full text-left px-4 py-3 flex items-center gap-3 hover:bg-gray-50 transition-colors"
                       >
                         <div className="relative shrink-0">
-                          <div className="w-9 h-9 rounded-full bg-slate-200 text-slate-700 flex items-center justify-center text-xs font-bold">
-                            {person.name?.slice(0, 2).toUpperCase()}
-                          </div>
+                          <SquareAvatar
+                            src={person.avatarUrl}
+                            name={person.name}
+                            size="sm"
+                            fallbackClassName="bg-slate-200 text-slate-700"
+                          />
                           <span
-                            className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full ring-2 ring-white ${
+                            className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full ring-2 ring-white ${
                               person.online ? 'bg-green-500' : 'bg-gray-300'
                             }`}
                           />
@@ -590,9 +592,17 @@ export default function Messages() {
             <>
               <div className="px-5 py-3.5 bg-white border-b border-gray-200 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-full bg-gradient-to-br from-renvora-blue to-renvora-cyan flex items-center justify-center text-white shrink-0">
-                    {activeConv.type === 'group' ? <Users size={16} /> : <User size={16} />}
-                  </div>
+                  {activeConv.type === 'group' ? (
+                    <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-renvora-blue to-renvora-cyan flex items-center justify-center text-white shrink-0">
+                      <Users size={16} />
+                    </div>
+                  ) : (
+                    <SquareAvatar
+                      src={activeConv.peer?.avatarUrl}
+                      name={activeConv.name}
+                      size="sm"
+                    />
+                  )}
                   <div className="min-w-0">
                     <h2 className="text-sm font-bold text-gray-800 truncate">{activeConv.name}</h2>
                     {activeConv.type === 'group' ? (
@@ -864,12 +874,15 @@ function ReceiptSection({ title, icon, items, emptyText, timeField }) {
         <div className="divide-y divide-gray-100 max-h-40 overflow-y-auto">
           {items.map((item) => (
             <div key={item.userId} className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-sm">
-              <div className="min-w-0">
-                <p className="font-medium text-gray-800 truncate">{item.name}</p>
-                <p className="text-[11px] text-gray-500 truncate">
-                  {item.role === 'admin' ? 'Admin' : item.department || 'Employee'}
-                  {item.employeeCode ? ` · ${item.employeeCode}` : ''}
-                </p>
+              <div className="flex items-center gap-2.5 min-w-0">
+                <SquareAvatar src={item.avatarUrl} name={item.name} size="xs" />
+                <div className="min-w-0">
+                  <p className="font-medium text-gray-800 truncate">{item.name}</p>
+                  <p className="text-[11px] text-gray-500 truncate">
+                    {item.role === 'admin' ? 'Admin' : item.department || 'Employee'}
+                    {item.employeeCode ? ` · ${item.employeeCode}` : ''}
+                  </p>
+                </div>
               </div>
               <div className="text-right shrink-0">
                 <p className="text-[11px] font-medium text-gray-700">

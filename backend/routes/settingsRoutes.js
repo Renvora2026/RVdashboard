@@ -1,7 +1,14 @@
+import fs from 'fs';
+import path from 'path';
 import express from 'express';
 import { query } from '../config/db.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
 import { mapSetting } from '../utils/serializers.js';
+import {
+  getAvatarUploadDir,
+  getChatUploadDir,
+  getDirectoryStats,
+} from '../utils/avatarStorage.js';
 
 const router = express.Router();
 
@@ -65,6 +72,74 @@ router.put('/', authenticate, requireRole('admin'), async (req, res) => {
 
     const updated = await query('SELECT * FROM settings WHERE id = ? LIMIT 1', [current.id]);
     res.status(200).json(mapSetting(updated[0]));
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// GET /api/settings/storage — View Hostinger UPLOAD_DIR & avatar storage usage (Admin only)
+router.get('/storage', authenticate, requireRole('admin'), async (req, res) => {
+  try {
+    const chat = getDirectoryStats(getChatUploadDir());
+    const avatars = getDirectoryStats(getAvatarUploadDir());
+    res.status(200).json({
+      chat,
+      avatars,
+      totalBytes: chat.totalBytes + avatars.totalBytes,
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// POST /api/settings/storage/cleanup-orphans — Remove unreferenced files from UPLOAD_DIR & avatars (Admin only)
+router.post('/storage/cleanup-orphans', authenticate, requireRole('admin'), async (req, res) => {
+  try {
+    const chatDir = getChatUploadDir();
+    const avatarDir = getAvatarUploadDir();
+
+    const msgRows = await query(
+      "SELECT attachment_path FROM messages WHERE attachment_path IS NOT NULL AND attachment_path <> ''"
+    );
+    const activeChatFiles = new Set(msgRows.map((r) => path.basename(r.attachment_path)));
+
+    const userRows = await query(
+      "SELECT avatar_url, avatar_public_id FROM users WHERE avatar_url <> '' OR avatar_public_id <> ''"
+    );
+    const activeAvatarFiles = new Set();
+    for (const u of userRows) {
+      if (u.avatar_public_id) activeAvatarFiles.add(path.basename(u.avatar_public_id));
+      if (u.avatar_url) activeAvatarFiles.add(path.basename(u.avatar_url));
+    }
+
+    const cleanDir = (dirPath, keepSet) => {
+      let deletedCount = 0;
+      let freedBytes = 0;
+      if (!fs.existsSync(dirPath)) return { deletedCount, freedBytes };
+      for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
+        if (!entry.isFile() || keepSet.has(entry.name)) continue;
+        const full = path.join(dirPath, entry.name);
+        try {
+          const size = fs.statSync(full).size;
+          fs.unlinkSync(full);
+          deletedCount += 1;
+          freedBytes += size;
+        } catch {
+          // Ignore file locked or missing
+        }
+      }
+      return { deletedCount, freedBytes };
+    };
+
+    const chatCleaned = cleanDir(chatDir, activeChatFiles);
+    const avatarsCleaned = cleanDir(avatarDir, activeAvatarFiles);
+
+    res.status(200).json({
+      deletedFiles: chatCleaned.deletedCount + avatarsCleaned.deletedCount,
+      freedBytes: chatCleaned.freedBytes + avatarsCleaned.freedBytes,
+      chat: getDirectoryStats(chatDir),
+      avatars: getDirectoryStats(avatarDir),
+    });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }

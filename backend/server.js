@@ -166,19 +166,18 @@ app.use((req, res) => {
   res.status(404).json({ message: 'Route not found' });
 });
 
-const startServer = async () => {
+const initializeDatabase = async () => {
   try {
     await initDatabase();
     await ensureDefaultAdmin();
   } catch (error) {
     console.error('MySQL initialization failed:', error.message);
   }
-
-  server.listen(PORT, () => {
-    console.log(`Server is running on http://localhost:${PORT}`);
-  });
 };
 
-startServer();
+server.listen(PORT, () => {
+  console.log(`Server is running on http://localhost:${PORT}`);
+  initializeDatabase();
+});
 
 export default app;

@@ -69,6 +69,7 @@ export default function Navbar() {
   };
 
   return (
+    <>
     <nav className="sticky top-0 h-16 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-gray-200 dark:border-slate-700 shadow-sm z-30 flex items-center justify-between px-6">
       {/* Left side - Brand Title */}
       <div className="flex items-center gap-3">
@@ -184,11 +185,12 @@ export default function Navbar() {
           <LogOut size={20} className="text-red-500" />
         </button>
       </div>
-
-      <ProfilePictureModal
-        isOpen={isAvatarModalOpen}
-        onClose={() => setIsAvatarModalOpen(false)}
-      />
     </nav>
+
+    <ProfilePictureModal
+      isOpen={isAvatarModalOpen}
+      onClose={() => setIsAvatarModalOpen(false)}
+    />
+    </>
   );
 }

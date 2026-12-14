@@ -14,10 +14,25 @@ const UPLOAD_DIR = process.env.UPLOAD_DIR
   ? path.resolve(process.env.UPLOAD_DIR)
   : path.resolve(__dirname, '..', 'uploads', 'chat');
 
-fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+const ensureUploadDir = () => {
+  fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+};
+
+try {
+  ensureUploadDir();
+} catch (err) {
+  console.error(`Warning: Failed to initialize UPLOAD_DIR (${UPLOAD_DIR}): ${err.message}`);
+}
 
 const storage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, UPLOAD_DIR),
+  destination: (_req, _file, cb) => {
+    try {
+      ensureUploadDir();
+      cb(null, UPLOAD_DIR);
+    } catch (err) {
+      cb(err);
+    }
+  },
   filename: (_req, file, cb) => {
     const ext = path.extname(file.originalname || '').slice(0, 15);
     cb(null, `${Date.now()}-${crypto.randomUUID()}${ext}`);

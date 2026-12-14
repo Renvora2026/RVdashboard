@@ -116,10 +116,17 @@ app.get('/api/health', async (req, res) => {
     const uploadDir = process.env.UPLOAD_DIR
       ? path.resolve(process.env.UPLOAD_DIR)
       : path.resolve(__dirname, 'uploads', 'chat');
+    let storageReady = false;
+    try {
+      fs.accessSync(uploadDir, fs.constants.R_OK | fs.constants.W_OK);
+      storageReady = true;
+    } catch {
+      storageReady = false;
+    }
     res.status(200).json({
       message: 'Server is running',
       database: 'mysql',
-      storageReady: fs.existsSync(uploadDir),
+      storageReady,
     });
   } catch (error) {
     res.status(500).json({ message: 'Database health check failed', error: error.message });

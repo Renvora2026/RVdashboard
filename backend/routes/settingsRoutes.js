@@ -8,9 +8,12 @@ const router = express.Router();
 const ensureSettingsRow = async () => {
   let rows = await query('SELECT * FROM settings ORDER BY id ASC LIMIT 1');
   if (!rows.length) {
+    const defaultEmail = (process.env.DEFAULT_ADMIN_EMAIL || '').trim().toLowerCase();
+    const defaultName = (process.env.DEFAULT_ADMIN_NAME || 'Admin User').trim();
     await query(
       `INSERT INTO settings (notifications_enabled, email_alerts, two_factor_auth, dark_mode, account_name, account_email)
-       VALUES (1, 1, 0, 0, 'Admin User', 'admin@example.com')`
+       VALUES (1, 1, 0, 0, ?, ?)`,
+      [defaultName, defaultEmail]
     );
     rows = await query('SELECT * FROM settings ORDER BY id ASC LIMIT 1');
   }

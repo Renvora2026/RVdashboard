@@ -52,6 +52,9 @@ io.use(async (socket, next) => {
     if (!token) return next(new Error('Authentication required'));
 
     const decoded = jwt.verify(token, getJwtSecret());
+    if (decoded.purpose && decoded.purpose !== 'session') {
+      return next(new Error('Authentication failed'));
+    }
     const rows = await query(
       'SELECT id, name, role, is_active FROM users WHERE id = ? LIMIT 1',
       [decoded.userId]

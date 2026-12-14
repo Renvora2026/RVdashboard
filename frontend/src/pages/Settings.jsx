@@ -38,7 +38,7 @@ export default function Settings() {
           twoFactorAuth: data.twoFactorAuth ?? false,
           darkMode: data.darkMode ?? false,
           accountName: user?.name || data.accountName || 'Admin User',
-          accountEmail: user?.email || data.accountEmail || 'admin@example.com',
+          accountEmail: user?.email || data.accountEmail || '',
         });
         applyTheme(data.darkMode ?? false);
         setError(null);

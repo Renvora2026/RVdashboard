@@ -144,7 +144,7 @@ CREATE TABLE IF NOT EXISTS settings (
   two_factor_auth TINYINT(1) NOT NULL DEFAULT 0,
   dark_mode TINYINT(1) NOT NULL DEFAULT 0,
   account_name VARCHAR(150) NOT NULL DEFAULT 'Admin User',
-  account_email VARCHAR(191) NOT NULL DEFAULT 'admin@example.com',
+  account_email VARCHAR(191) NOT NULL DEFAULT '',
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -196,4 +196,16 @@ CREATE TABLE IF NOT EXISTS message_receipts (
   UNIQUE KEY uniq_msg_receipt (message_id, user_id),
   CONSTRAINT fk_mr_message FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE CASCADE,
   CONSTRAINT fk_mr_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS admin_login_otps (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NOT NULL,
+  otp_hash VARCHAR(64) NOT NULL,
+  attempts INT NOT NULL DEFAULT 0,
+  expires_at_ms BIGINT NOT NULL,
+  used_at_ms BIGINT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_admin_otp_user (user_id, expires_at_ms),
+  CONSTRAINT fk_admin_otp_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

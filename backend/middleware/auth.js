@@ -7,6 +7,7 @@ export const getJwtSecret = () => process.env.JWT_SECRET || 'renvora-ems-dev-sec
 export const signToken = (user) =>
   jwt.sign(
     {
+      purpose: 'session',
       userId: String(user.id),
       role: user.role,
       employeeId: user.employee_id ? String(user.employee_id) : null,
@@ -14,6 +15,25 @@ export const signToken = (user) =>
     getJwtSecret(),
     { expiresIn: '7d' }
   );
+
+export const signOtpChallengeToken = ({ userId, challengeId }) =>
+  jwt.sign(
+    {
+      purpose: 'admin_otp_pending',
+      userId: String(userId),
+      challengeId: String(challengeId),
+    },
+    getJwtSecret(),
+    { expiresIn: '10m' }
+  );
+
+export const verifyOtpChallengeToken = (token) => {
+  const decoded = jwt.verify(token, getJwtSecret());
+  if (decoded.purpose !== 'admin_otp_pending' || !decoded.userId || !decoded.challengeId) {
+    throw new Error('Invalid OTP challenge token');
+  }
+  return decoded;
+};
 
 export const authenticate = async (req, res, next) => {
   try {
@@ -24,6 +44,9 @@ export const authenticate = async (req, res, next) => {
 
     const token = authHeader.slice(7).trim();
     const decoded = jwt.verify(token, getJwtSecret());
+    if (decoded.purpose && decoded.purpose !== 'session') {
+      return res.status(401).json({ message: 'Complete OTP verification to continue' });
+    }
     const rows = await query(
       'SELECT id, name, email, role, employee_id, is_active FROM users WHERE id = ? LIMIT 1',
       [decoded.userId]
@@ -57,14 +80,20 @@ export const requireRole = (...roles) => (req, res, next) => {
 };
 
 export const ensureDefaultAdmin = async () => {
-  const adminEmail = (process.env.DEFAULT_ADMIN_EMAIL || 'admin@example.com').toLowerCase();
-  const existing = await query('SELECT id FROM users WHERE email = ? LIMIT 1', [adminEmail]);
+  const rawEmail = (process.env.DEFAULT_ADMIN_EMAIL || '').trim().toLowerCase();
+  const rawPassword = process.env.DEFAULT_ADMIN_PASSWORD || '';
+  if (!rawEmail || !rawPassword) {
+    return;
+  }
+
+  const existing = await query('SELECT id FROM users WHERE email = ? LIMIT 1', [rawEmail]);
   if (!existing.length) {
-    const hashed = await bcrypt.hash(process.env.DEFAULT_ADMIN_PASSWORD || 'password', 10);
+    const hashed = await bcrypt.hash(rawPassword, 10);
+    const adminName = (process.env.DEFAULT_ADMIN_NAME || 'Admin User').trim();
     await query(
       'INSERT INTO users (name, email, password, role, is_active) VALUES (?, ?, ?, ?, ?)',
-      ['Admin User', adminEmail, hashed, 'admin', 1]
+      [adminName, rawEmail, hashed, 'admin', 1]
     );
-    console.log(`Seeded default admin account: ${adminEmail}`);
+    console.log(`Seeded admin account from env: ${rawEmail}`);
   }
 };

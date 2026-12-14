@@ -38,18 +38,72 @@ export function AuthProvider({ children }) {
     restoreSession();
   }, []);
 
+  const clearError = () => setError(null);
+
+  const checkEmail = async (email) => {
+    try {
+      setError(null);
+      const response = await authAPI.checkEmail(email);
+      return { ok: true, requiresOtp: Boolean(response.data?.requiresOtp) };
+    } catch (err) {
+      setError(err.response?.data?.message || 'Invalid email address');
+      return { ok: false };
+    }
+  };
+
   const login = async (email, password) => {
     try {
       setError(null);
       const response = await authAPI.login({ email, password });
+      const data = response.data;
+      if (data?.requiresOtp) {
+        return {
+          ok: true,
+          requiresOtp: true,
+          challengeToken: data.challengeToken,
+          maskedEmail: data.maskedEmail,
+          expiresInSeconds: data.expiresInSeconds,
+        };
+      }
+      const { token, user: userData } = data;
+      localStorage.setItem('authToken', token);
+      localStorage.setItem('user', JSON.stringify(userData));
+      setUser(userData);
+      return { ok: true, requiresOtp: false };
+    } catch (err) {
+      setError(err.response?.data?.message || 'Invalid email or password');
+      return { ok: false };
+    }
+  };
+
+  const verifyAdminOtp = async (challengeToken, otp) => {
+    try {
+      setError(null);
+      const response = await authAPI.verifyAdminOtp({ challengeToken, otp });
       const { token, user: userData } = response.data;
       localStorage.setItem('authToken', token);
       localStorage.setItem('user', JSON.stringify(userData));
       setUser(userData);
-      return true;
+      return { ok: true };
     } catch (err) {
-      setError(err.response?.data?.message || 'Invalid email or password');
-      return false;
+      setError(err.response?.data?.message || 'Invalid or expired OTP');
+      return { ok: false };
+    }
+  };
+
+  const resendAdminOtp = async (challengeToken) => {
+    try {
+      setError(null);
+      const response = await authAPI.resendAdminOtp(challengeToken);
+      return {
+        ok: true,
+        challengeToken: response.data.challengeToken,
+        maskedEmail: response.data.maskedEmail,
+        expiresInSeconds: response.data.expiresInSeconds,
+      };
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to resend OTP');
+      return { ok: false };
     }
   };
 
@@ -73,7 +127,20 @@ export function AuthProvider({ children }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, error, login, logout, refreshUser }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        loading,
+        error,
+        clearError,
+        checkEmail,
+        login,
+        verifyAdminOtp,
+        resendAdminOtp,
+        logout,
+        refreshUser,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

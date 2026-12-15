@@ -6,15 +6,30 @@ const router = express.Router();
 
 const VALID_STATUSES = ['Planned', 'In Progress', 'On Hold', 'Completed'];
 
-const loadProjectsWithMembers = async (projectId = null) => {
-  const whereClause = projectId ? 'WHERE p.id = ?' : '';
-  const params = projectId ? [projectId] : [];
+const loadProjectsWithMembers = async (projectId = null, employeeId = null) => {
+  const conditions = [];
+  const params = [];
+
+  if (projectId) {
+    conditions.push('p.id = ?');
+    params.push(projectId);
+  }
+  if (employeeId) {
+    conditions.push(
+      '(p.lead_employee_id = ? OR EXISTS (SELECT 1 FROM project_members pmf WHERE pmf.project_id = p.id AND pmf.employee_id = ?))'
+    );
+    params.push(employeeId, employeeId);
+  }
+
+  const whereClause = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
 
   const projects = await query(
     `SELECT p.*,
-            l.name AS lead_name, l.email AS lead_email, l.department AS lead_department, l.role AS lead_role
+            l.employee_code AS lead_code, l.name AS lead_name, l.email AS lead_email,
+            l.department AS lead_department, l.role AS lead_role, lu.avatar_url AS lead_avatar
      FROM projects p
      LEFT JOIN employees l ON l.id = p.lead_employee_id
+     LEFT JOIN users lu ON lu.employee_id = l.id AND lu.role = 'employee'
      ${whereClause}
      ORDER BY p.created_at DESC`,
     params
@@ -25,9 +40,10 @@ const loadProjectsWithMembers = async (projectId = null) => {
   const projectIds = projects.map((p) => p.id);
   const placeholders = projectIds.map(() => '?').join(',');
   const memberRows = await query(
-    `SELECT pm.*, e.name, e.email, e.department, e.role
+    `SELECT pm.*, e.employee_code, e.name, e.email, e.department, e.role, u.avatar_url
      FROM project_members pm
      JOIN employees e ON e.id = pm.employee_id
+     LEFT JOIN users u ON u.employee_id = e.id AND u.role = 'employee'
      WHERE pm.project_id IN (${placeholders})
      ORDER BY pm.is_lead DESC, e.name ASC`,
     projectIds
@@ -39,6 +55,8 @@ const loadProjectsWithMembers = async (projectId = null) => {
     membersByProject[m.project_id].push({
       _id: String(m.employee_id),
       employeeId: String(m.employee_id),
+      employeeCode: m.employee_code || '',
+      avatarUrl: m.avatar_url || '',
       name: m.name,
       email: m.email,
       department: m.department,
@@ -48,30 +66,50 @@ const loadProjectsWithMembers = async (projectId = null) => {
     });
   }
 
-  return projects.map((p) => ({
-    _id: String(p.id),
-    id: p.id,
-    name: p.name,
-    description: p.description || '',
-    clientName: p.client_name || '',
-    startDate: p.start_date,
-    endDate: p.end_date || null,
-    costing: Number(p.costing || 0),
-    status: p.status,
-    leadEmployee: p.lead_employee_id
-      ? {
-          _id: String(p.lead_employee_id),
-          name: p.lead_name,
-          email: p.lead_email,
-          department: p.lead_department,
-          role: p.lead_role,
-        }
-      : null,
-    leadEmployeeId: p.lead_employee_id ? String(p.lead_employee_id) : '',
-    teamMembers: membersByProject[p.id] || [],
-    createdAt: p.created_at,
-    updatedAt: p.updated_at,
-  }));
+  return projects.map((p) => {
+    const teamMembers = membersByProject[p.id] || [];
+    const myMembership = employeeId
+      ? teamMembers.find((m) => String(m.employeeId) === String(employeeId))
+      : null;
+
+    const base = {
+      _id: String(p.id),
+      id: p.id,
+      name: p.name,
+      description: p.description || '',
+      clientName: p.client_name || '',
+      startDate: p.start_date,
+      endDate: p.end_date || null,
+      status: p.status,
+      leadEmployee: p.lead_employee_id
+        ? {
+            _id: String(p.lead_employee_id),
+            employeeCode: p.lead_code || '',
+            avatarUrl: p.lead_avatar || '',
+            name: p.lead_name,
+            email: p.lead_email,
+            department: p.lead_department,
+            role: p.lead_role,
+          }
+        : null,
+      leadEmployeeId: p.lead_employee_id ? String(p.lead_employee_id) : '',
+      teamMembers,
+      createdAt: p.created_at,
+      updatedAt: p.updated_at,
+    };
+
+    if (employeeId) {
+      base.myRoleInProject =
+        String(p.lead_employee_id || '') === String(employeeId)
+          ? 'Project Lead'
+          : myMembership?.roleInProject || 'Member';
+      base.isMyLead = String(p.lead_employee_id || '') === String(employeeId);
+    } else {
+      base.costing = Number(p.costing || 0);
+    }
+
+    return base;
+  });
 };
 
 const syncProjectMembers = async (conn, projectId, leadEmployeeId, teamMembers = []) => {
@@ -112,11 +150,48 @@ const syncProjectMembers = async (conn, projectId, leadEmployeeId, teamMembers =
   }
 };
 
-// GET all projects (Admin only)
-router.get('/', authenticate, requireRole('admin'), async (req, res) => {
+// GET projects (Admin: all projects; Employee: only projects they lead or belong to)
+router.get('/', authenticate, async (req, res) => {
   try {
-    const projects = await loadProjectsWithMembers();
+    if (req.user.role === 'admin') {
+      const projects = await loadProjectsWithMembers();
+      return res.status(200).json(projects);
+    }
+
+    if (!req.user.employeeId) {
+      return res.status(200).json([]);
+    }
+
+    const projects = await loadProjectsWithMembers(null, Number(req.user.employeeId));
     res.status(200).json(projects);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// GET single project details (Admin or assigned member/lead)
+router.get('/:id', authenticate, async (req, res) => {
+  try {
+    const projectId = Number(req.params.id);
+    if (!projectId) {
+      return res.status(400).json({ message: 'Invalid project ID' });
+    }
+
+    if (req.user.role === 'admin') {
+      const [project] = await loadProjectsWithMembers(projectId);
+      if (!project) return res.status(404).json({ message: 'Project not found' });
+      return res.status(200).json(project);
+    }
+
+    if (!req.user.employeeId) {
+      return res.status(403).json({ message: 'Forbidden: you do not have access to this project' });
+    }
+
+    const [project] = await loadProjectsWithMembers(projectId, Number(req.user.employeeId));
+    if (!project) {
+      return res.status(404).json({ message: 'Project not found or access denied' });
+    }
+    res.status(200).json(project);
   } catch (error) {
     res.status(500).json({ message: error.message });
   }

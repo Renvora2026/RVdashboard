@@ -41,6 +41,7 @@ export default function Sidebar({ isOpen = true, onToggle }) {
     { path: '/my-attendance', label: 'Attendance', icon: Clock },
     { path: '/my-leaves', label: 'Leave Request', icon: FileText },
     { path: '/my-tasks', label: 'Tasks', icon: CheckSquare },
+    { path: '/my-projects', label: 'Projects', icon: FolderKanban },
   ];
 
   const navItems = isAdmin ? adminNavItems : employeeNavItems;

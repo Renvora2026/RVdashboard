@@ -17,6 +17,7 @@ import PerformanceTracking from './pages/PerformanceTracking';
 import WorkFromHome from './pages/WorkFromHome';
 import MyAttendance from './pages/MyAttendance';
 import MyLeaves from './pages/MyLeaves';
+import MyProjects from './pages/MyProjects';
 import Login from './pages/Login';
 import { Loader } from 'lucide-react';
 
@@ -62,6 +63,7 @@ function ProtectedLayout() {
               <Route path="/my-attendance" element={<MyAttendance />} />
               <Route path="/my-leaves" element={<MyLeaves />} />
               <Route path="/my-tasks" element={<Tasks />} />
+              <Route path="/my-projects" element={<MyProjects />} />
               <Route path="/messages" element={<Messages />} />
               <Route path="*" element={<Navigate to="/my-attendance" replace />} />
             </Routes>

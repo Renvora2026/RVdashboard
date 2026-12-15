@@ -421,12 +421,16 @@ export default function Tasks() {
             className="px-3 py-2 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-renvora-blue"
           >
             <option value="">All Assignees</option>
-            {myAssigneeKey && <option value="__me__">Assigned to Me</option>}
-            {assignees.map((person) => (
-              <option key={person.assigneeKey} value={person.assigneeKey}>
-                {person.name} ({person.isAdmin ? 'Admin' : person.department})
-              </option>
-            ))}
+            {myAssigneeKey && (
+              <option value="__me__">Assigned to Me ({user?.name})</option>
+            )}
+            {assignees
+              .filter((person) => person.assigneeKey !== myAssigneeKey)
+              .map((person) => (
+                <option key={person.assigneeKey} value={person.assigneeKey}>
+                  {person.name} ({person.department})
+                </option>
+              ))}
           </select>
 
           <select
@@ -435,12 +439,14 @@ export default function Tasks() {
             className="px-3 py-2 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-renvora-blue"
           >
             <option value="">Assigned By: Anyone</option>
-            <option value="__me__">Assigned By: Me</option>
-            {Array.from(requestersMap.entries()).map(([id, name]) => (
-              <option key={id} value={id}>
-                By: {name}
-              </option>
-            ))}
+            <option value="__me__">Assigned By: Me ({user?.name})</option>
+            {Array.from(requestersMap.entries())
+              .filter(([id]) => id !== String(user?.id))
+              .map(([id, name]) => (
+                <option key={id} value={id}>
+                  By: {name}
+                </option>
+              ))}
           </select>
 
           <select

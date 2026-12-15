@@ -116,7 +116,7 @@ const PerformanceTracking = () => {
 
   if (error) {
     return (
-      <div className="p-8">
+      <div className="p-4 sm:p-6 md:p-8">
         <div className="bg-red-50 border border-red-200 text-red-700 p-6 rounded-lg">
           <h2 className="text-xl font-semibold mb-2">Unable to load performance data</h2>
           <p>{error}</p>
@@ -132,7 +132,7 @@ const PerformanceTracking = () => {
         <div className="mb-8">
           <div className="flex items-center gap-3 mb-4">
             <Activity className="w-8 h-8 text-renvora-blue" />
-            <h1 className="text-3xl font-bold text-gray-900">Performance Tracking</h1>
+            <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Performance Tracking</h1>
           </div>
           <p className="text-gray-600">Monitor and analyze employee performance metrics</p>
         </div>
@@ -289,7 +289,7 @@ const PerformanceTracking = () => {
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
                   <div className="bg-white p-6 rounded-lg shadow">
                     <p className="text-gray-600 text-sm mb-2">Performance Rating</p>
-                    <p className="text-3xl font-bold text-blue-600">{performanceData.performanceRating}/5</p>
+                    <p className="text-2xl sm:text-3xl font-bold text-blue-600">{performanceData.performanceRating}/5</p>
                     <div className="mt-2 w-full bg-gray-200 rounded-full h-2">
                       <div
                         className="bg-blue-500 h-2 rounded-full"
@@ -300,13 +300,13 @@ const PerformanceTracking = () => {
 
                   <div className="bg-white p-6 rounded-lg shadow">
                     <p className="text-gray-600 text-sm mb-2">Attendance (This Month)</p>
-                    <p className="text-3xl font-bold text-green-600">{performanceData.attendancePercentageMonth}%</p>
+                    <p className="text-2xl sm:text-3xl font-bold text-green-600">{performanceData.attendancePercentageMonth}%</p>
                     <p className="text-gray-600 text-sm mt-1">{performanceData.presentDaysLastMonth} days present</p>
                   </div>
 
                   <div className="bg-white p-6 rounded-lg shadow">
                     <p className="text-gray-600 text-sm mb-2">Promotion Score</p>
-                    <p className="text-3xl font-bold text-purple-600">{performanceData.promotionScore}</p>
+                    <p className="text-2xl sm:text-3xl font-bold text-purple-600">{performanceData.promotionScore}</p>
                     {performanceData.promotionEligible ? (
                       <p className="text-green-600 text-sm mt-1 font-medium">✓ Eligible for Promotion</p>
                     ) : (

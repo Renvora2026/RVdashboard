@@ -9,6 +9,7 @@ import {
   authenticate,
   ensureDefaultAdmin,
   getJwtSecret,
+  isMobileRequest,
   requireRole,
   signOtpChallengeToken,
   signPasswordResetToken,
@@ -281,6 +282,14 @@ router.post('/login', async (req, res) => {
     const user = userRows[0];
     if (!user || !user.is_active) {
       return res.status(401).json({ message: 'Invalid Employee ID or password' });
+    }
+
+    if (isMobileRequest(req)) {
+      return res.status(403).json({
+        code: 'MOBILE_ADMIN_ONLY',
+        message:
+          'Mobile access is restricted to Administrators only. Employees must sign in from a desktop or laptop browser.',
+      });
     }
 
     const isMatch = await bcrypt.compare(password, user.password);

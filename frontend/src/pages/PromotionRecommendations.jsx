@@ -73,7 +73,7 @@ const PromotionRecommendations = () => {
 
   if (error) {
     return (
-      <div className="p-8">
+      <div className="p-4 sm:p-6 md:p-8">
         <div className="bg-red-50 border border-red-200 text-red-700 p-6 rounded-lg">
           <h2 className="text-xl font-semibold mb-2">Unable to load promotion recommendations</h2>
           <p>{error}</p>
@@ -89,7 +89,7 @@ const PromotionRecommendations = () => {
         <div className="mb-8">
           <div className="flex items-center gap-3 mb-2">
             <Target className="w-8 h-8 text-blue-600" />
-            <h1 className="text-3xl font-bold text-gray-900">AI Promotion Recommendations</h1>
+            <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">AI Promotion Recommendations</h1>
           </div>
           <p className="text-gray-600">
             AI-powered analysis based on performance, tenure, attendance, and project completion
@@ -229,7 +229,7 @@ const PromotionRecommendations = () => {
                       employee.promotionScore
                     )}`}
                   >
-                    <span className="text-3xl font-bold">{employee.promotionScore}</span>
+                    <span className="text-2xl sm:text-3xl font-bold">{employee.promotionScore}</span>
                   </div>
                   <p className="text-xs text-gray-600">Promotion Score</p>
                 </div>

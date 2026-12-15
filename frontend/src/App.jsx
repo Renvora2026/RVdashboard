@@ -19,26 +19,63 @@ import MyAttendance from './pages/MyAttendance';
 import MyLeaves from './pages/MyLeaves';
 import MyProjects from './pages/MyProjects';
 import Login from './pages/Login';
-import { Loader } from 'lucide-react';
+import { Loader, Monitor, LogOut } from 'lucide-react';
+import { useIsMobile } from './utils/device';
+
+function MobileEmployeeBlockedView({ onLogout }) {
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-[#0a1326] via-renvora-deep to-renvora-cyan flex items-center justify-center p-5">
+      <div className="bg-white rounded-2xl shadow-2xl max-w-sm w-full p-7 text-center space-y-4">
+        <div className="w-14 h-14 mx-auto rounded-xl bg-blue-50 text-renvora-blue flex items-center justify-center">
+          <Monitor size={28} />
+        </div>
+        <h1 className="text-xl font-bold text-gray-900">Desktop Access Required</h1>
+        <p className="text-sm text-gray-600 leading-relaxed">
+          Mobile access is restricted to Administrators only. Please open Renvora Tech on a desktop
+          or laptop browser to continue.
+        </p>
+        <button
+          type="button"
+          onClick={onLogout}
+          className="w-full inline-flex items-center justify-center gap-2 bg-renvora-blue hover:bg-renvora-deep text-white font-semibold py-2.5 px-4 rounded-lg transition-colors"
+        >
+          <LogOut size={17} />
+          Sign Out
+        </button>
+      </div>
+    </div>
+  );
+}
 
 function ProtectedLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const { user } = useAuth();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const { user, logout } = useAuth();
+  const isMobile = useIsMobile();
   const isAdmin = user?.role === 'admin';
 
+  if (!isAdmin && isMobile) {
+    return <MobileEmployeeBlockedView onLogout={logout} />;
+  }
+
   return (
-    <div className="flex min-h-screen bg-renvora-surface dark:bg-slate-950">
-      {/* Sidebar */}
-      <Sidebar isOpen={sidebarOpen} onToggle={() => setSidebarOpen((prev) => !prev)} />
+    <div className="flex min-h-screen bg-renvora-surface dark:bg-slate-950 overflow-x-hidden">
+      {/* Sidebar (Desktop fixed + Mobile slide-over drawer) */}
+      <Sidebar
+        isOpen={sidebarOpen}
+        onToggle={() => setSidebarOpen((prev) => !prev)}
+        mobileOpen={mobileMenuOpen}
+        onMobileClose={() => setMobileMenuOpen(false)}
+      />
 
       {/* Main Content */}
       <div
-        className={`flex-1 flex flex-col min-w-0 transition-all duration-300 ${
-          sidebarOpen ? 'ml-64' : 'ml-20'
+        className={`flex-1 flex flex-col min-w-0 ml-0 transition-all duration-300 ${
+          sidebarOpen ? 'md:ml-64' : 'md:ml-20'
         }`}
       >
         {/* Navbar */}
-        <Navbar />
+        <Navbar onOpenMobileMenu={() => setMobileMenuOpen(true)} />
 
         {/* Page Content */}
         <main className="flex-1 overflow-y-auto bg-renvora-surface dark:bg-slate-950">

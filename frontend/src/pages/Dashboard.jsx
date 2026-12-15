@@ -91,7 +91,7 @@ export default function Dashboard() {
 
   if (error) {
     return (
-      <div className="p-8">
+      <div className="p-4 sm:p-6 md:p-8">
         <div className="bg-red-50 border border-red-200 text-red-700 p-6 rounded-lg">
           <h2 className="text-xl font-semibold mb-2">Unable to load dashboard</h2>
           <p>{error}</p>
@@ -101,10 +101,10 @@ export default function Dashboard() {
   }
 
   return (
-    <div className="p-8">
+    <div className="p-4 sm:p-6 md:p-8">
       {/* Header */}
       <div className="mb-8">
-        <h1 className="text-3xl font-bold text-gray-800">Dashboard</h1>
+        <h1 className="text-2xl sm:text-3xl font-bold text-gray-800">Dashboard</h1>
         <p className="text-gray-600 mt-2">Welcome back! Here's your employee management overview.</p>
       </div>
 
@@ -142,7 +142,7 @@ export default function Dashboard() {
           <div className="flex items-center justify-between">
             <div>
               <p className="text-sm font-medium text-gray-600">Monthly Payroll</p>
-              <p className="text-3xl font-bold text-renvora-blue mt-2">
+              <p className="text-2xl sm:text-3xl font-bold text-renvora-blue mt-2">
                 {formatCurrency(stats.totalPayroll)}
               </p>
               <p className="text-xs text-gray-500 mt-1">Based on {stats.totalEmployees} active employees</p>
@@ -155,7 +155,7 @@ export default function Dashboard() {
           <div className="flex items-center justify-between">
             <div>
               <p className="text-sm font-medium text-gray-600">Attendance Rate</p>
-              <p className="text-3xl font-bold text-green-600 mt-2">
+              <p className="text-2xl sm:text-3xl font-bold text-green-600 mt-2">
                 {stats.totalEmployees > 0 
                   ? Math.round((stats.presentToday / stats.totalEmployees) * 100)
                   : 0}%

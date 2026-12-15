@@ -187,12 +187,12 @@ export default function Settings() {
   }
 
   return (
-    <div className="p-8 bg-renvora-surface dark:bg-slate-950 min-h-screen text-gray-900 dark:text-slate-100">
+    <div className="p-4 sm:p-6 md:p-8 bg-renvora-surface dark:bg-slate-950 min-h-screen text-gray-900 dark:text-slate-100">
       <div className="mb-6">
         <div className="flex items-center gap-3">
           <SettingsIcon className="w-8 h-8 text-renvora-blue" />
           <div>
-            <h1 className="text-3xl font-bold">Settings</h1>
+            <h1 className="text-2xl sm:text-3xl font-bold">Settings</h1>
             <p className="text-gray-600 dark:text-slate-300 mt-1">
               Manage your account, security, and application preferences.
             </p>

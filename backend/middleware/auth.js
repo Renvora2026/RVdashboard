@@ -2,6 +2,15 @@ import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import { query } from '../config/db.js';
 
+export const isMobileRequest = (req) => {
+  const platformHeader = String(req?.headers?.['x-client-platform'] || '').toLowerCase();
+  if (platformHeader === 'mobile') return true;
+  const ua = String(req?.headers?.['user-agent'] || '');
+  return /(Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|RenvoraMobileApp)/i.test(
+    ua
+  );
+};
+
 export const getJwtSecret = () => process.env.JWT_SECRET || 'renvora-ems-dev-secret-key';
 
 export const signToken = (user) =>
@@ -67,6 +76,14 @@ export const authenticate = async (req, res, next) => {
     const user = rows[0];
     if (!user || !user.is_active) {
       return res.status(401).json({ message: 'Invalid or inactive user session' });
+    }
+
+    if (user.role !== 'admin' && isMobileRequest(req)) {
+      return res.status(403).json({
+        code: 'MOBILE_ADMIN_ONLY',
+        message:
+          'Mobile access is restricted to Administrators only. Please use a desktop or laptop browser.',
+      });
     }
 
     req.user = {

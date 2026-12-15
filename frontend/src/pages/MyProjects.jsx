@@ -85,9 +85,9 @@ export default function MyProjects() {
   const completedCount = projects.filter((p) => p.status === 'Completed').length;
 
   return (
-    <div className="p-8">
+    <div className="p-4 sm:p-6 md:p-8">
       <div className="mb-6">
-        <h1 className="text-3xl font-bold text-gray-800 flex items-center gap-3">
+        <h1 className="text-2xl sm:text-3xl font-bold text-gray-800 flex items-center gap-3">
           <FolderKanban className="text-renvora-blue" size={30} />
           My Projects
         </h1>

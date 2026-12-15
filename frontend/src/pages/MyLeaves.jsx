@@ -39,10 +39,10 @@ export default function MyLeaves() {
   const filtered = leaves.filter((l) => filterStatus === 'All' || l.status === filterStatus);
 
   return (
-    <div className="p-8">
+    <div className="p-4 sm:p-6 md:p-8">
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h1 className="text-3xl font-bold text-gray-800 flex items-center gap-3">
+          <h1 className="text-2xl sm:text-3xl font-bold text-gray-800 flex items-center gap-3">
             <FileText className="text-renvora-blue" size={30} />
             My Leaves
           </h1>

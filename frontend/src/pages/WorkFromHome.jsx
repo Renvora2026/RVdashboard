@@ -97,7 +97,7 @@ const WorkFromHome = () => {
 
   if (error) {
     return (
-      <div className="p-8">
+      <div className="p-4 sm:p-6 md:p-8">
         <div className="bg-red-50 border border-red-200 text-red-700 p-6 rounded-lg">
           <h2 className="text-xl font-semibold mb-2">Unable to load work-from-home data</h2>
           <p>{error}</p>
@@ -113,7 +113,7 @@ const WorkFromHome = () => {
         <div className="mb-8">
           <div className="flex items-center gap-3 mb-2">
             <Home className="w-8 h-8 text-blue-600" />
-            <h1 className="text-3xl font-bold text-gray-900">Work From Home Tracking</h1>
+            <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Work From Home Tracking</h1>
           </div>
           <p className="text-gray-600">Monitor employees working remotely and their work arrangements</p>
         </div>

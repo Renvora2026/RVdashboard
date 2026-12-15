@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { isMobileDevice } from '../utils/device';
 
 const API_BASE_URL = import.meta.env?.VITE_API_URL || '/api';
 
@@ -30,6 +31,9 @@ apiClient.interceptors.request.use(
     const token = localStorage.getItem('authToken');
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
+    }
+    if (isMobileDevice()) {
+      config.headers['X-Client-Platform'] = 'mobile';
     }
     return config;
   },

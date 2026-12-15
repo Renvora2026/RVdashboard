@@ -24,7 +24,7 @@ import chatRoutes, { markUserMessagesDelivered } from './routes/chatRoutes.js';
 import aiRoutes from './routes/aiRoutes.js';
 import settingsRoutes from './routes/settingsRoutes.js';
 import notificationRoutes from './routes/notificationRoutes.js';
-import { ensureDefaultAdmin, getJwtSecret } from './middleware/auth.js';
+import { ensureDefaultAdmin, getJwtSecret, isMobileRequest } from './middleware/auth.js';
 
 const app = express();
 const server = http.createServer(app);
@@ -61,6 +61,9 @@ io.use(async (socket, next) => {
     );
     const user = rows[0];
     if (!user || !user.is_active) return next(new Error('Invalid or inactive user'));
+    if (user.role !== 'admin' && isMobileRequest(socket.handshake)) {
+      return next(new Error('Mobile access is restricted to Administrators only'));
+    }
 
     socket.user = { id: String(user.id), name: user.name, role: user.role };
     next();

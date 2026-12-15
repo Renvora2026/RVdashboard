@@ -102,10 +102,10 @@ export default function Employees() {
   };
 
   return (
-    <div className="p-8">
+    <div className="p-4 sm:p-6 md:p-8">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div>
-          <h1 className="text-3xl font-bold text-gray-800">Employees</h1>
+          <h1 className="text-2xl sm:text-3xl font-bold text-gray-800">Employees</h1>
           <p className="text-gray-600 mt-1">Manage personal details, roles, and employee portal access</p>
         </div>
         <button

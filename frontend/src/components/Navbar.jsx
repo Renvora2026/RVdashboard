@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Bell, LogOut, Settings, MessageSquare, Camera } from 'lucide-react';
+import { Bell, LogOut, Settings, MessageSquare, Camera, Menu } from 'lucide-react';
 import { io } from 'socket.io-client';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
@@ -7,7 +7,7 @@ import { notificationAPI, chatAPI, SOCKET_URL } from '../services/api';
 import SquareAvatar from './SquareAvatar';
 import ProfilePictureModal from './ProfilePictureModal';
 
-export default function Navbar() {
+export default function Navbar({ onOpenMobileMenu }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [notifications, setNotifications] = useState([]);
@@ -70,16 +70,26 @@ export default function Navbar() {
 
   return (
     <>
-    <nav className="sticky top-0 h-16 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-gray-200 dark:border-slate-700 shadow-sm z-30 flex items-center justify-between px-6">
-      {/* Left side - Brand Title */}
-      <div className="flex items-center gap-3">
+    <nav className="sticky top-0 h-16 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-gray-200 dark:border-slate-700 shadow-sm z-30 flex items-center justify-between px-3 sm:px-6 gap-2">
+      {/* Left side - Mobile Menu Button & Brand Title */}
+      <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+        {onOpenMobileMenu && (
+          <button
+            type="button"
+            onClick={onOpenMobileMenu}
+            className="p-2 -ml-1 hover:bg-gray-100 dark:hover:bg-slate-800 rounded-lg transition-colors md:hidden shrink-0"
+            aria-label="Open navigation menu"
+          >
+            <Menu size={20} className="text-gray-700 dark:text-slate-200" />
+          </button>
+        )}
         <img
           src="/renvora-logo.png"
           alt="Renvora Tech"
-          className="w-8 h-8 object-contain rounded-md sm:hidden"
+          className="w-8 h-8 object-contain rounded-md md:hidden shrink-0"
         />
-        <div>
-          <h2 className="text-lg font-semibold text-gray-800 dark:text-slate-100 leading-tight">
+        <div className="min-w-0">
+          <h2 className="text-base sm:text-lg font-semibold text-gray-800 dark:text-slate-100 leading-tight truncate">
             Renvora <span className="text-renvora-blue font-bold">Tech</span>
           </h2>
           <p className="text-[11px] text-gray-500 dark:text-slate-400 hidden sm:block">
@@ -89,7 +99,7 @@ export default function Navbar() {
       </div>
 
       {/* Right side - Icons and Profile */}
-      <div className="flex items-center gap-4 sm:gap-6">
+      <div className="flex items-center gap-1.5 sm:gap-5 shrink-0">
         {/* Private Messages */}
         <button
           type="button"
@@ -119,7 +129,7 @@ export default function Navbar() {
           </button>
 
           {showNotifications && (
-            <div className="absolute right-0 mt-2 w-80 bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 rounded-lg shadow-lg overflow-hidden z-50">
+            <div className="absolute -right-14 sm:right-0 mt-2 w-[calc(100vw-2rem)] max-w-xs sm:w-80 bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 rounded-lg shadow-lg overflow-hidden z-50">
               <div className="px-4 py-3 bg-renvora-surface dark:bg-slate-800 text-sm font-semibold text-gray-700 dark:text-slate-100 border-b border-gray-200 dark:border-slate-700">
                 Notifications
               </div>

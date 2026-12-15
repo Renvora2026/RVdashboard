@@ -17,6 +17,7 @@ import {
   Plus,
   Settings2,
   Info,
+  ArrowLeft,
 } from 'lucide-react';
 import Modal from '../components/Modal';
 import SquareAvatar from '../components/SquareAvatar';
@@ -121,6 +122,7 @@ export default function Messages() {
   const [loadingInfo, setLoadingInfo] = useState(false);
   const [messageInfo, setMessageInfo] = useState(null);
   const [infoError, setInfoError] = useState(null);
+  const [mobileShowChat, setMobileShowChat] = useState(false);
 
   const activeConvIdRef = useRef(null);
   const messagesEndRef = useRef(null);
@@ -300,6 +302,7 @@ export default function Messages() {
   const selectConversation = async (conv) => {
     try {
       setActiveConv(conv);
+      setMobileShowChat(true);
       setLoadingMessages(true);
       const res = await chatAPI.getMessages(conv._id);
       setMessages(res.data || []);
@@ -446,7 +449,11 @@ export default function Messages() {
 
       <div className="flex-1 min-h-0 bg-white rounded-xl shadow-md border border-gray-200 grid grid-cols-1 md:grid-cols-3 overflow-hidden">
         {/* Left Sidebar */}
-        <div className="border-r border-gray-200 flex flex-col min-h-0">
+        <div
+          className={`border-r border-gray-200 flex-col min-h-0 ${
+            mobileShowChat && activeConv ? 'hidden md:flex' : 'flex'
+          }`}
+        >
           <div className="p-3 border-b border-gray-200">
             <div className="relative">
               <Search className="absolute left-3 top-2.5 text-gray-400" size={16} />
@@ -587,11 +594,23 @@ export default function Messages() {
         </div>
 
         {/* Right Chat Pane */}
-        <div className="md:col-span-2 flex flex-col min-h-0 bg-renvora-surface/40">
+        <div
+          className={`md:col-span-2 flex-col min-h-0 bg-renvora-surface/40 ${
+            mobileShowChat && activeConv ? 'flex' : 'hidden md:flex'
+          }`}
+        >
           {activeConv ? (
             <>
-              <div className="px-5 py-3.5 bg-white border-b border-gray-200 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
+              <div className="px-3 sm:px-5 py-3.5 bg-white border-b border-gray-200 flex items-center justify-between gap-2 sm:gap-3">
+                <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setMobileShowChat(false)}
+                    className="p-1.5 -ml-1 rounded-lg hover:bg-gray-100 text-gray-600 md:hidden shrink-0"
+                    aria-label="Back to chats"
+                  >
+                    <ArrowLeft size={18} />
+                  </button>
                   {activeConv.type === 'group' ? (
                     <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-renvora-blue to-renvora-cyan flex items-center justify-center text-white shrink-0">
                       <Users size={16} />
@@ -760,7 +779,7 @@ export default function Messages() {
                 </div>
               )}
 
-              <form onSubmit={handleSend} className="p-4 bg-white border-t border-gray-200 flex items-center gap-2.5">
+              <form onSubmit={handleSend} className="p-2.5 sm:p-4 bg-white border-t border-gray-200 flex items-center gap-2 sm:gap-2.5">
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -770,7 +789,7 @@ export default function Messages() {
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="p-2.5 border border-gray-300 hover:bg-gray-100 text-gray-600 rounded-xl transition-colors"
+                  className="p-2.5 border border-gray-300 hover:bg-gray-100 text-gray-600 rounded-xl transition-colors shrink-0"
                   title="Attach file (max 15 MB)"
                 >
                   <Paperclip size={18} />
@@ -780,15 +799,15 @@ export default function Messages() {
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
                   placeholder={`Message ${activeConv.name}...`}
-                  className="flex-1 px-4 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-renvora-blue text-sm"
+                  className="min-w-0 flex-1 px-3 sm:px-4 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-renvora-blue text-sm"
                 />
                 <button
                   type="submit"
                   disabled={sending || (!draft.trim() && !selectedFile)}
-                  className="flex items-center gap-2 bg-renvora-blue hover:bg-renvora-deep disabled:opacity-50 text-white font-medium px-5 py-2.5 rounded-xl transition-colors"
+                  className="flex items-center gap-2 bg-renvora-blue hover:bg-renvora-deep disabled:opacity-50 text-white font-medium px-3.5 sm:px-5 py-2.5 rounded-xl transition-colors shrink-0"
                 >
                   <Send size={16} />
-                  Send
+                  <span className="hidden sm:inline">Send</span>
                 </button>
               </form>
             </>

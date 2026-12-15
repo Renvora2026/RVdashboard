@@ -78,9 +78,11 @@ CREATE TABLE IF NOT EXISTS leaves (
 
 CREATE TABLE IF NOT EXISTS tasks (
   id INT AUTO_INCREMENT PRIMARY KEY,
+  project_id INT NULL,
   title VARCHAR(255) NOT NULL,
   description TEXT,
-  assigned_to INT NOT NULL,
+  assigned_to INT NULL,
+  assigned_to_user_id INT NULL,
   assigned_by INT NULL,
   status ENUM('Todo', 'In Progress', 'Review', 'Done') NOT NULL DEFAULT 'Todo',
   priority ENUM('Low', 'Medium', 'High', 'Urgent') NOT NULL DEFAULT 'Medium',
@@ -90,7 +92,10 @@ CREATE TABLE IF NOT EXISTS tasks (
   logged_hours DECIMAL(6, 2) NOT NULL DEFAULT 0,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_tasks_project (project_id),
+  CONSTRAINT fk_tasks_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE SET NULL,
   CONSTRAINT fk_tasks_assignee FOREIGN KEY (assigned_to) REFERENCES employees(id) ON DELETE CASCADE,
+  CONSTRAINT fk_tasks_assignee_user FOREIGN KEY (assigned_to_user_id) REFERENCES users(id) ON DELETE SET NULL,
   CONSTRAINT fk_tasks_assigner FOREIGN KEY (assigned_by) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

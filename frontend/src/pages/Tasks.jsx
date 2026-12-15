@@ -1,7 +1,20 @@
 import React, { useEffect, useState } from 'react';
-import { CheckSquare, Plus, Trash2, Edit2, AlertCircle, Clock } from 'lucide-react';
+import {
+  CheckSquare,
+  Plus,
+  Trash2,
+  Edit2,
+  AlertCircle,
+  Clock,
+  FolderKanban,
+  Search,
+  Crown,
+  Users,
+  RotateCcw,
+} from 'lucide-react';
 import Modal from '../components/Modal';
-import { taskAPI, employeeAPI } from '../services/api';
+import SquareAvatar from '../components/SquareAvatar';
+import { taskAPI } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 
 const STATUS_OPTIONS = ['Todo', 'In Progress', 'Review', 'Done'];
@@ -33,28 +46,51 @@ const priorityBadge = (priority) => {
   }
 };
 
+const getAssigneeKey = (assignedTo) => {
+  if (!assignedTo) return '';
+  if (typeof assignedTo === 'object') {
+    if (assignedTo.assigneeKey) return assignedTo.assigneeKey;
+    if (assignedTo.employeeId) return `emp:${assignedTo.employeeId}`;
+    if (assignedTo.userId) return `user:${assignedTo.userId}`;
+    return assignedTo._id || '';
+  }
+  return `emp:${assignedTo}`;
+};
+
 export default function Tasks() {
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
 
   const [tasks, setTasks] = useState([]);
-  const [employees, setEmployees] = useState([]);
+  const [projects, setProjects] = useState([]);
+  const [assignees, setAssignees] = useState([]);
+  const [flowProjectId, setFlowProjectId] = useState('');
+
+  // Filters
+  const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
-  const [employeeFilter, setEmployeeFilter] = useState('');
+  const [projectFilter, setProjectFilter] = useState('');
+  const [assigneeFilter, setAssigneeFilter] = useState('');
+  const [assignerFilter, setAssignerFilter] = useState('');
+  const [priorityFilter, setPriorityFilter] = useState('');
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [isAddOpen, setIsAddOpen] = useState(false);
+  const [createPreset, setCreatePreset] = useState(null);
   const [editingTask, setEditingTask] = useState(null);
 
   useEffect(() => {
     const loadData = async () => {
       try {
         setLoading(true);
-        const requests = [taskAPI.getAll()];
-        if (isAdmin) requests.push(employeeAPI.getAll());
-        const [tasksRes, empRes] = await Promise.all(requests);
+        const [tasksRes, metaRes] = await Promise.all([taskAPI.getAll(), taskAPI.getMeta()]);
         setTasks(tasksRes.data || []);
-        if (empRes) setEmployees(empRes.data || []);
+        const projList = metaRes.data?.projects || [];
+        setProjects(projList);
+        setAssignees(metaRes.data?.assignees || []);
+        if (projList.length && !flowProjectId) {
+          setFlowProjectId(projList[0]._id);
+        }
         setError(null);
       } catch (err) {
         setError(err.response?.data?.message || err.message || 'Failed to load tasks');
@@ -63,20 +99,66 @@ export default function Tasks() {
       }
     };
     loadData();
-  }, [isAdmin]);
+  }, []);
+
+  const myAssigneeKey = !isAdmin && user?.employeeId ? `emp:${user.employeeId}` : '';
 
   const filteredTasks = tasks.filter((task) => {
-    const statusMatch = statusFilter === 'All' || task.status === statusFilter;
-    const assigneeId = typeof task.assignedTo === 'object' ? task.assignedTo?._id : task.assignedTo;
-    const empMatch = !employeeFilter || assigneeId === employeeFilter;
-    return statusMatch && empMatch;
+    if (statusFilter !== 'All' && task.status !== statusFilter) return false;
+    if (priorityFilter && task.priority !== priorityFilter) return false;
+
+    if (projectFilter === 'none') {
+      if (task.projectId) return false;
+    } else if (projectFilter && String(task.projectId) !== String(projectFilter)) {
+      return false;
+    }
+
+    const taskAssigneeKey = getAssigneeKey(task.assignedTo);
+    if (assigneeFilter === '__me__') {
+      if (taskAssigneeKey !== myAssigneeKey) return false;
+    } else if (assigneeFilter && taskAssigneeKey !== assigneeFilter) {
+      return false;
+    }
+
+    const taskAssignerId = task.assignedBy?._id ? String(task.assignedBy._id) : '';
+    if (assignerFilter === '__me__') {
+      if (taskAssignerId !== String(user?.id)) return false;
+    } else if (assignerFilter && taskAssignerId !== assignerFilter) {
+      return false;
+    }
+
+    const q = searchTerm.trim().toLowerCase();
+    if (q) {
+      const matches = [
+        task.title,
+        task.description,
+        task.project?.name,
+        task.assignedTo?.name,
+        task.assignedBy?.name,
+      ].some((v) => String(v || '').toLowerCase().includes(q));
+      if (!matches) return false;
+    }
+
+    return true;
   });
 
   const stats = {
-    total: tasks.length,
-    todo: tasks.filter((t) => t.status === 'Todo').length,
-    inProgress: tasks.filter((t) => t.status === 'In Progress' || t.status === 'Review').length,
-    done: tasks.filter((t) => t.status === 'Done').length,
+    total: filteredTasks.length,
+    todo: filteredTasks.filter((t) => t.status === 'Todo').length,
+    inProgress: filteredTasks.filter((t) => t.status === 'In Progress' || t.status === 'Review').length,
+    done: filteredTasks.filter((t) => t.status === 'Done').length,
+  };
+
+  const canModifyStatus = (task) => {
+    if (isAdmin) return true;
+    const creator = task.assignedBy?._id && String(task.assignedBy._id) === String(user?.id);
+    const assignee = getAssigneeKey(task.assignedTo) === myAssigneeKey;
+    return Boolean(creator || assignee);
+  };
+
+  const canEditAllFields = (task) => {
+    if (isAdmin) return true;
+    return Boolean(task.assignedBy?._id && String(task.assignedBy._id) === String(user?.id));
   };
 
   const handleQuickStatusChange = async (taskId, nextStatus) => {
@@ -98,36 +180,154 @@ export default function Tasks() {
     }
   };
 
+  const clearFilters = () => {
+    setSearchTerm('');
+    setStatusFilter('All');
+    setProjectFilter('');
+    setAssigneeFilter('');
+    setAssignerFilter('');
+    setPriorityFilter('');
+  };
+
+  const hasActiveFilters = Boolean(
+    searchTerm || statusFilter !== 'All' || projectFilter || assigneeFilter || assignerFilter || priorityFilter
+  );
+
+  const flowProject = projects.find((p) => p._id === flowProjectId) || null;
+
+  // Unique requesters from tasks + current user
+  const requestersMap = new Map();
+  for (const t of tasks) {
+    if (t.assignedBy?._id) {
+      requestersMap.set(String(t.assignedBy._id), t.assignedBy.name);
+    }
+  }
+
   return (
     <div className="p-8">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div>
           <h1 className="text-3xl font-bold text-gray-800 flex items-center gap-3">
             <CheckSquare className="text-renvora-blue" size={30} />
-            {isAdmin ? 'Task Management' : 'My Tasks'}
+            Tasks &amp; Project Collaboration
           </h1>
           <p className="text-gray-600 mt-1">
-            {isAdmin
-              ? 'Assign tasks, track deadlines, and monitor team deliverables'
-              : 'Track your assigned deliverables and update progress'}
+            View all tasks, pick a project &amp; team member to assign tasks, or ask anyone on the team
           </p>
         </div>
 
-        {isAdmin && (
-          <button
-            onClick={() => setIsAddOpen(true)}
-            className="flex items-center gap-2 bg-renvora-blue hover:bg-renvora-deep text-white font-medium py-2.5 px-4 rounded-lg transition-colors shadow-sm"
+        <button
+          type="button"
+          onClick={() => setCreatePreset({ projectId: flowProjectId || '', assigneeKey: '' })}
+          className="flex items-center gap-2 bg-renvora-blue hover:bg-renvora-deep text-white font-medium py-2.5 px-4 rounded-lg transition-colors shadow-sm shrink-0"
+        >
+          <Plus size={20} />
+          Assign / Ask Task
+        </button>
+      </div>
+
+      {/* Project -> Team Members -> Assign Task Flow */}
+      <div className="bg-white border border-blue-100 rounded-xl p-5 shadow-sm mb-6">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-4">
+          <div>
+            <h2 className="text-sm font-bold text-gray-800 flex items-center gap-2">
+              <FolderKanban size={17} className="text-renvora-blue" />
+              Project-Wise Task Assignment (Project → Team Members → Assign Task)
+            </h2>
+            <p className="text-xs text-gray-500 mt-0.5">
+              Choose a project to see its team members, then click any member to assign them a task.
+            </p>
+          </div>
+          <select
+            value={flowProjectId}
+            onChange={(e) => setFlowProjectId(e.target.value)}
+            className="px-3.5 py-2 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-renvora-blue min-w-[220px]"
           >
-            <Plus size={20} />
-            Assign Task
-          </button>
+            <option value="">All Employees (General Task)</option>
+            {projects.map((p) => (
+              <option key={p._id} value={p._id}>
+                {p.name} ({p.status})
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {flowProject ? (
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-xs font-semibold uppercase tracking-wider text-gray-500 flex items-center gap-1.5">
+                <Users size={13} /> {flowProject.name} Team Members ({flowProject.teamMembers?.length || 0})
+              </span>
+              <button
+                type="button"
+                onClick={() => setProjectFilter(flowProject._id)}
+                className="text-xs font-semibold text-renvora-blue hover:underline"
+              >
+                Filter tasks for this project
+              </button>
+            </div>
+            {flowProject.teamMembers?.length ? (
+              <div className="flex flex-wrap gap-2.5">
+                {flowProject.teamMembers.map((member) => (
+                  <button
+                    key={member.assigneeKey}
+                    type="button"
+                    onClick={() =>
+                      setCreatePreset({
+                        projectId: flowProject._id,
+                        assigneeKey: member.assigneeKey,
+                      })
+                    }
+                    className="group inline-flex items-center gap-2.5 px-3 py-2 rounded-xl border border-gray-200 hover:border-renvora-blue bg-gray-50 hover:bg-blue-50/70 transition-all text-left"
+                    title={`Assign task to ${member.name}`}
+                  >
+                    <SquareAvatar src={member.avatarUrl} name={member.name} size="xs" />
+                    <div>
+                      <p className="text-xs font-semibold text-gray-800 group-hover:text-renvora-blue flex items-center gap-1">
+                        {member.name}
+                        {member.isLead && <Crown size={11} className="text-amber-600" />}
+                      </p>
+                      <p className="text-[11px] text-gray-500">
+                        {member.isLead ? 'Project Lead' : member.roleInProject || member.department}
+                      </p>
+                    </div>
+                    <Plus size={14} className="text-gray-400 group-hover:text-renvora-blue ml-1" />
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-gray-400">
+                No team members assigned to this project yet. You can still assign a task to anyone via{' '}
+                <strong>Assign / Ask Task</strong>.
+              </p>
+            )}
+          </div>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {assignees.map((person) => (
+              <button
+                key={person.assigneeKey}
+                type="button"
+                onClick={() => setCreatePreset({ projectId: '', assigneeKey: person.assigneeKey })}
+                className="group inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-gray-200 hover:border-renvora-blue bg-gray-50 hover:bg-blue-50/70 transition-all text-left"
+              >
+                <SquareAvatar src={person.avatarUrl} name={person.name} size="xs" />
+                <span className="text-xs font-semibold text-gray-800 group-hover:text-renvora-blue">
+                  {person.name}
+                </span>
+                <span className="text-[10px] text-gray-500">
+                  ({person.isAdmin ? 'Admin' : person.department})
+                </span>
+              </button>
+            ))}
+          </div>
         )}
       </div>
 
       {/* Stats */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
         <div className="bg-white border border-gray-200 rounded-lg p-4 shadow-sm">
-          <p className="text-sm text-gray-500">Total Tasks</p>
+          <p className="text-sm text-gray-500">Showing Tasks</p>
           <p className="text-2xl font-bold text-gray-800 mt-1">{stats.total}</p>
         </div>
         <div className="bg-gray-50 border border-gray-200 rounded-lg p-4">
@@ -146,43 +346,116 @@ export default function Tasks() {
 
       {error && (
         <div className="mb-6 flex items-center gap-3 p-4 bg-red-50 border border-red-200 rounded-lg">
-          <AlertCircle size={20} className="text-red-600" />
+          <AlertCircle size={20} className="text-red-600 shrink-0" />
           <p className="text-sm text-red-700">{error}</p>
         </div>
       )}
 
-      {/* Filters */}
-      <div className="mb-6 flex flex-col md:flex-row gap-4 items-start md:items-center justify-between">
-        <div className="flex gap-2 flex-wrap">
-          {['All', ...STATUS_OPTIONS].map((status) => (
+      {/* Multi-Filter Bar */}
+      <div className="bg-white rounded-xl border border-gray-200 p-4 mb-6 space-y-3 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex gap-2 flex-wrap">
+            {[
+              { value: 'All', label: 'All' },
+              { value: 'Todo', label: 'To Do' },
+              { value: 'In Progress', label: 'In Progress' },
+              { value: 'Review', label: 'Review' },
+              { value: 'Done', label: 'Completed' },
+            ].map((item) => (
+              <button
+                key={item.value}
+                type="button"
+                onClick={() => setStatusFilter(item.value)}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                  statusFilter === item.value
+                    ? 'bg-renvora-blue text-white shadow-sm'
+                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+
+          {hasActiveFilters && (
             <button
-              key={status}
-              onClick={() => setStatusFilter(status)}
-              className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-                statusFilter === status
-                  ? 'bg-renvora-blue text-white shadow-sm'
-                  : 'bg-white border border-gray-200 text-gray-700 hover:bg-gray-50'
-              }`}
+              type="button"
+              onClick={clearFilters}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-600 hover:text-renvora-blue px-2.5 py-1.5 rounded-lg hover:bg-gray-100"
             >
-              {status}
+              <RotateCcw size={13} />
+              Reset Filters
             </button>
-          ))}
+          )}
         </div>
 
-        {isAdmin && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          <div className="relative">
+            <Search className="absolute left-3 top-2.5 text-gray-400" size={16} />
+            <input
+              type="text"
+              placeholder="Search task, project, person..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full pl-9 pr-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-renvora-blue"
+            />
+          </div>
+
           <select
-            value={employeeFilter}
-            onChange={(e) => setEmployeeFilter(e.target.value)}
-            className="px-4 py-2 border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-renvora-blue"
+            value={projectFilter}
+            onChange={(e) => setProjectFilter(e.target.value)}
+            className="px-3 py-2 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-renvora-blue"
           >
-            <option value="">All Assignees</option>
-            {employees.map((emp) => (
-              <option key={emp._id} value={emp._id}>
-                {emp.name}
+            <option value="">All Projects</option>
+            <option value="none">General (No Project)</option>
+            {projects.map((p) => (
+              <option key={p._id} value={p._id}>
+                Project: {p.name}
               </option>
             ))}
           </select>
-        )}
+
+          <select
+            value={assigneeFilter}
+            onChange={(e) => setAssigneeFilter(e.target.value)}
+            className="px-3 py-2 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-renvora-blue"
+          >
+            <option value="">All Assignees</option>
+            {myAssigneeKey && <option value="__me__">Assigned to Me</option>}
+            {assignees.map((person) => (
+              <option key={person.assigneeKey} value={person.assigneeKey}>
+                {person.name} ({person.isAdmin ? 'Admin' : person.department})
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={assignerFilter}
+            onChange={(e) => setAssignerFilter(e.target.value)}
+            className="px-3 py-2 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-renvora-blue"
+          >
+            <option value="">Assigned By: Anyone</option>
+            <option value="__me__">Assigned By: Me</option>
+            {Array.from(requestersMap.entries()).map(([id, name]) => (
+              <option key={id} value={id}>
+                By: {name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={priorityFilter}
+            onChange={(e) => setPriorityFilter(e.target.value)}
+            className="px-3 py-2 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-renvora-blue"
+          >
+            <option value="">All Priorities</option>
+            {PRIORITY_OPTIONS.map((p) => (
+              <option key={p} value={p}>
+                Priority: {p}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
       {/* Task List */}
@@ -196,86 +469,140 @@ export default function Tasks() {
             <table className="w-full">
               <thead className="bg-gray-50 border-b border-gray-200">
                 <tr>
-                  <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700">Task</th>
-                  {isAdmin && (
-                    <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700">Assignee</th>
-                  )}
-                  <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700">Priority</th>
-                  <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700">Due Date</th>
-                  <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700">Hours</th>
-                  <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700">Status</th>
-                  <th className="px-6 py-3 text-center text-sm font-semibold text-gray-700">Actions</th>
+                  <th className="px-5 py-3 text-left text-sm font-semibold text-gray-700">Task &amp; Project</th>
+                  <th className="px-5 py-3 text-left text-sm font-semibold text-gray-700">Assigned To</th>
+                  <th className="px-5 py-3 text-left text-sm font-semibold text-gray-700">Asked By</th>
+                  <th className="px-5 py-3 text-left text-sm font-semibold text-gray-700">Priority</th>
+                  <th className="px-5 py-3 text-left text-sm font-semibold text-gray-700">Due Date</th>
+                  <th className="px-5 py-3 text-left text-sm font-semibold text-gray-700">Hours</th>
+                  <th className="px-5 py-3 text-left text-sm font-semibold text-gray-700">Status</th>
+                  <th className="px-5 py-3 text-center text-sm font-semibold text-gray-700">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredTasks.length > 0 ? (
-                  filteredTasks.map((task) => (
-                    <tr key={task._id} className="border-b border-gray-200 hover:bg-gray-50">
-                      <td className="px-6 py-4">
-                        <p className="text-sm font-semibold text-gray-800">{task.title}</p>
-                        {task.description && (
-                          <p className="text-xs text-gray-500 mt-0.5 line-clamp-2">{task.description}</p>
-                        )}
-                      </td>
-                      {isAdmin && (
-                        <td className="px-6 py-4 text-sm text-gray-700">
-                          <div>{task.assignedTo?.name || 'Unassigned'}</div>
-                          <div className="text-xs text-gray-500">{task.assignedTo?.department}</div>
-                        </td>
-                      )}
-                      <td className="px-6 py-4 text-sm">
-                        <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${priorityBadge(task.priority)}`}>
-                          {task.priority}
-                        </span>
-                      </td>
-                      <td className="px-6 py-4 text-sm text-gray-600">
-                        {task.dueDate ? new Date(task.dueDate).toLocaleDateString() : '—'}
-                      </td>
-                      <td className="px-6 py-4 text-sm text-gray-600">
-                        <span className="inline-flex items-center gap-1">
-                          <Clock size={14} className="text-gray-400" />
-                          {task.loggedHours || 0}/{task.estimatedHours || 0}h
-                        </span>
-                      </td>
-                      <td className="px-6 py-4 text-sm">
-                        <select
-                          value={task.status}
-                          onChange={(e) => handleQuickStatusChange(task._id, e.target.value)}
-                          className={`px-2.5 py-1 rounded-full text-xs font-semibold border-0 cursor-pointer focus:ring-2 focus:ring-renvora-blue ${statusBadge(task.status)}`}
-                        >
-                          {STATUS_OPTIONS.map((opt) => (
-                            <option key={opt} value={opt}>
-                              {opt}
-                            </option>
-                          ))}
-                        </select>
-                      </td>
-                      <td className="px-6 py-4 text-center">
-                        <div className="flex items-center justify-center gap-2">
-                          <button
-                            onClick={() => setEditingTask(task)}
-                            className="p-2 text-renvora-blue hover:bg-blue-50 rounded-lg transition-colors"
-                            title={isAdmin ? 'Edit task' : 'Log hours / update'}
-                          >
-                            <Edit2 size={18} />
-                          </button>
-                          {isAdmin && (
-                            <button
-                              onClick={() => handleDelete(task._id)}
-                              className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                              title="Delete task"
-                            >
-                              <Trash2 size={18} />
-                            </button>
+                  filteredTasks.map((task) => {
+                    const statusEditable = canModifyStatus(task);
+                    const fullEditable = canEditAllFields(task);
+                    return (
+                      <tr key={task._id} className="border-b border-gray-200 hover:bg-gray-50">
+                        <td className="px-5 py-4 max-w-xs">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <p className="text-sm font-semibold text-gray-800">{task.title}</p>
+                            {task.project?.name ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-blue-50 text-renvora-blue border border-blue-100">
+                                <FolderKanban size={11} />
+                                {task.project.name}
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded-md text-[11px] bg-gray-100 text-gray-500">
+                                General
+                              </span>
+                            )}
+                          </div>
+                          {task.description && (
+                            <p className="text-xs text-gray-500 mt-1 line-clamp-2">{task.description}</p>
                           )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))
+                        </td>
+                        <td className="px-5 py-4 text-sm text-gray-700">
+                          <div className="flex items-center gap-2.5">
+                            <SquareAvatar
+                              src={task.assignedTo?.avatarUrl}
+                              name={task.assignedTo?.name}
+                              size="xs"
+                            />
+                            <div>
+                              <div className="font-medium text-gray-800">
+                                {task.assignedTo?.name || 'Unassigned'}
+                              </div>
+                              <div className="text-xs text-gray-500">
+                                {task.assignedTo?.isAdmin ? 'Admin' : task.assignedTo?.department}
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-5 py-4 text-sm text-gray-600">
+                          <div>{task.assignedBy?.name || '—'}</div>
+                          {task.assignedBy?.role && (
+                            <div className="text-[11px] text-gray-400 capitalize">
+                              {task.assignedBy.role}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-5 py-4 text-sm">
+                          <span
+                            className={`px-2.5 py-1 rounded-full text-xs font-medium ${priorityBadge(
+                              task.priority
+                            )}`}
+                          >
+                            {task.priority}
+                          </span>
+                        </td>
+                        <td className="px-5 py-4 text-sm text-gray-600">
+                          {task.dueDate ? new Date(task.dueDate).toLocaleDateString() : '—'}
+                        </td>
+                        <td className="px-5 py-4 text-sm text-gray-600">
+                          <span className="inline-flex items-center gap-1">
+                            <Clock size={14} className="text-gray-400" />
+                            {task.loggedHours || 0}/{task.estimatedHours || 0}h
+                          </span>
+                        </td>
+                        <td className="px-5 py-4 text-sm">
+                          {statusEditable ? (
+                            <select
+                              value={task.status}
+                              onChange={(e) => handleQuickStatusChange(task._id, e.target.value)}
+                              className={`px-2.5 py-1 rounded-full text-xs font-semibold border-0 cursor-pointer focus:ring-2 focus:ring-renvora-blue ${statusBadge(
+                                task.status
+                              )}`}
+                            >
+                              {STATUS_OPTIONS.map((opt) => (
+                                <option key={opt} value={opt}>
+                                  {opt}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <span
+                              className={`px-2.5 py-1 rounded-full text-xs font-semibold ${statusBadge(
+                                task.status
+                              )}`}
+                            >
+                              {task.status}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-5 py-4 text-center">
+                          <div className="flex items-center justify-center gap-1.5">
+                            {statusEditable && (
+                              <button
+                                type="button"
+                                onClick={() => setEditingTask(task)}
+                                className="p-2 text-renvora-blue hover:bg-blue-50 rounded-lg transition-colors"
+                                title={fullEditable ? 'Edit task' : 'Log hours / update'}
+                              >
+                                <Edit2 size={18} />
+                              </button>
+                            )}
+                            {fullEditable && (
+                              <button
+                                type="button"
+                                onClick={() => handleDelete(task._id)}
+                                className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                                title="Delete task"
+                              >
+                                <Trash2 size={18} />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
                 ) : (
                   <tr>
-                    <td colSpan={isAdmin ? 7 : 6} className="px-6 py-8 text-center text-gray-500">
-                      No tasks found
+                    <td colSpan={8} className="px-6 py-8 text-center text-gray-500">
+                      No tasks match your filters
                     </td>
                   </tr>
                 )}
@@ -285,30 +612,41 @@ export default function Tasks() {
         </div>
       )}
 
-      {/* Assign Task Modal (Admin) */}
-      <Modal isOpen={isAddOpen} onClose={() => setIsAddOpen(false)} title="Assign New Task">
-        <TaskForm
-          employees={employees}
-          isAdmin={isAdmin}
-          onClose={() => setIsAddOpen(false)}
-          onSuccess={(created) => {
-            setTasks((prev) => [created, ...prev]);
-            setIsAddOpen(false);
-          }}
-        />
+      {/* Assign / Ask Task Modal */}
+      <Modal
+        isOpen={Boolean(createPreset)}
+        onClose={() => setCreatePreset(null)}
+        title="Assign / Request Task"
+      >
+        {createPreset && (
+          <TaskForm
+            initialPreset={createPreset}
+            projects={projects}
+            assignees={assignees}
+            canEditAll
+            onClose={() => setCreatePreset(null)}
+            onSuccess={(created) => {
+              setTasks((prev) => [created, ...prev]);
+              setCreatePreset(null);
+            }}
+          />
+        )}
       </Modal>
 
       {/* Edit / Update Task Modal */}
       <Modal
         isOpen={Boolean(editingTask)}
         onClose={() => setEditingTask(null)}
-        title={isAdmin ? 'Edit Task' : 'Update Progress & Hours'}
+        title={
+          editingTask && canEditAllFields(editingTask) ? 'Edit Task' : 'Update Progress & Hours'
+        }
       >
         {editingTask && (
           <TaskForm
             task={editingTask}
-            employees={employees}
-            isAdmin={isAdmin}
+            projects={projects}
+            assignees={assignees}
+            canEditAll={canEditAllFields(editingTask)}
             onClose={() => setEditingTask(null)}
             onSuccess={(updated) => {
               setTasks((prev) => prev.map((t) => (t._id === updated._id ? updated : t)));
@@ -321,11 +659,12 @@ export default function Tasks() {
   );
 }
 
-function TaskForm({ task, employees, isAdmin, onClose, onSuccess }) {
+function TaskForm({ task, initialPreset, projects, assignees, canEditAll, onClose, onSuccess }) {
   const [formData, setFormData] = useState({
+    projectId: task ? task.projectId || '' : initialPreset?.projectId || '',
     title: task?.title || '',
     description: task?.description || '',
-    assignedTo: task?.assignedTo?._id || task?.assignedTo || '',
+    assigneeKey: task ? getAssigneeKey(task.assignedTo) : initialPreset?.assigneeKey || '',
     priority: task?.priority || 'Medium',
     status: task?.status || 'Todo',
     dueDate: task?.dueDate ? String(task.dueDate).split('T')[0] : '',
@@ -335,17 +674,30 @@ function TaskForm({ task, employees, isAdmin, onClose, onSuccess }) {
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  const selectedProject = projects.find((p) => p._id === formData.projectId) || null;
+  const projectMembers = selectedProject?.teamMembers || [];
+  const projectMemberKeys = new Set(projectMembers.map((m) => m.assigneeKey));
+  const otherAssignees = assignees.filter((a) => !projectMemberKeys.has(a.assigneeKey));
+
+  const handleProjectChange = (nextProjectId) => {
+    setFormData((prev) => {
+      const nextProj = projects.find((p) => p._id === nextProjectId);
+      // Keep current assignee if still valid (any assignee is valid), or clear only if unset
+      return { ...prev, projectId: nextProjectId, assigneeKey: prev.assigneeKey || (nextProj?.teamMembers?.[0]?.assigneeKey || '') };
+    });
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (isAdmin && (!formData.title.trim() || !formData.assignedTo)) {
-      setError('Title and assignee are required');
+    if (canEditAll && (!formData.title.trim() || !formData.assigneeKey)) {
+      setError('Task title and assignee are required');
       return;
     }
 
     setSubmitting(true);
     setError('');
     try {
-      const payload = isAdmin
+      const payload = canEditAll
         ? formData
         : { status: formData.status, loggedHours: Number(formData.loggedHours) || 0 };
 
@@ -369,16 +721,72 @@ function TaskForm({ task, employees, isAdmin, onClose, onSuccess }) {
         </div>
       )}
 
-      {isAdmin ? (
+      {canEditAll ? (
         <>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                1. Choose Project
+              </label>
+              <select
+                value={formData.projectId}
+                onChange={(e) => handleProjectChange(e.target.value)}
+                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-renvora-blue"
+              >
+                <option value="">General / No Specific Project</option>
+                {projects.map((p) => (
+                  <option key={p._id} value={p._id}>
+                    {p.name} ({p.teamMembers?.length || 0} members)
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                2. Select Assignee
+              </label>
+              <select
+                value={formData.assigneeKey}
+                onChange={(e) => setFormData((p) => ({ ...p, assigneeKey: e.target.value }))}
+                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-renvora-blue"
+                required
+              >
+                <option value="">Select Employee or Intern</option>
+                {selectedProject && projectMembers.length > 0 && (
+                  <optgroup label={`${selectedProject.name} Team Members`}>
+                    {projectMembers.map((m) => (
+                      <option key={m.assigneeKey} value={m.assigneeKey}>
+                        {m.name} ({m.isLead ? 'Project Lead' : m.roleInProject || m.department})
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                <optgroup
+                  label={
+                    selectedProject && projectMembers.length > 0
+                      ? 'Other Employees & Interns'
+                      : 'All Employees & Interns'
+                  }
+                >
+                  {(selectedProject ? otherAssignees : assignees).map((person) => (
+                    <option key={person.assigneeKey} value={person.assigneeKey}>
+                      {person.name} ({person.department})
+                    </option>
+                  ))}
+                </optgroup>
+              </select>
+            </div>
+          </div>
+
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Task Title</label>
+            <label className="block text-sm font-medium text-gray-700 mb-1">3. Task Title</label>
             <input
               type="text"
               value={formData.title}
               onChange={(e) => setFormData((p) => ({ ...p, title: e.target.value }))}
               className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-renvora-blue"
-              placeholder="e.g., Implement payroll export"
+              placeholder="e.g., Implement expense split screen"
               required
             />
           </div>
@@ -390,28 +798,11 @@ function TaskForm({ task, employees, isAdmin, onClose, onSuccess }) {
               value={formData.description}
               onChange={(e) => setFormData((p) => ({ ...p, description: e.target.value }))}
               className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-renvora-blue"
-              placeholder="Task scope and acceptance notes..."
+              placeholder="Task scope, expectations, and acceptance notes..."
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Assign To</label>
-              <select
-                value={formData.assignedTo}
-                onChange={(e) => setFormData((p) => ({ ...p, assignedTo: e.target.value }))}
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-renvora-blue"
-                required
-              >
-                <option value="">Select Employee</option>
-                {employees.map((emp) => (
-                  <option key={emp._id} value={emp._id}>
-                    {emp.name} ({emp.department})
-                  </option>
-                ))}
-              </select>
-            </div>
-
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Priority</label>
               <select
@@ -453,6 +844,11 @@ function TaskForm({ task, employees, isAdmin, onClose, onSuccess }) {
       ) : (
         <div className="bg-gray-50 p-3 rounded-lg">
           <p className="text-sm font-semibold text-gray-800">{task?.title}</p>
+          {task?.project?.name && (
+            <p className="text-xs font-medium text-renvora-blue mt-0.5">
+              Project: {task.project.name}
+            </p>
+          )}
           {task?.description && <p className="text-xs text-gray-600 mt-1">{task.description}</p>}
         </div>
       )}

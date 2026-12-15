@@ -83,36 +83,77 @@ export const mapLeave = (row) => ({
   updatedAt: row.updated_at,
 });
 
-export const mapTask = (row) => ({
-  _id: String(row.id),
-  id: row.id,
-  title: row.title,
-  description: row.description || '',
-  assignedTo: row.assignee_name
-    ? {
-        _id: String(row.assigned_to),
-        name: row.assignee_name,
-        email: row.assignee_email,
-        department: row.assignee_department,
-        role: row.assignee_role,
-      }
-    : String(row.assigned_to),
-  assignedBy: row.assigner_name
-    ? {
-        _id: String(row.assigned_by),
-        name: row.assigner_name,
-        email: row.assigner_email,
-      }
-    : null,
-  status: row.status,
-  priority: row.priority,
-  dueDate: row.due_date || null,
-  completedAt: row.completed_at || null,
-  estimatedHours: Number(row.estimated_hours ?? 0),
-  loggedHours: Number(row.logged_hours ?? 0),
-  createdAt: row.created_at,
-  updatedAt: row.updated_at,
-});
+export const mapTask = (row) => {
+  let assignedTo = null;
+  if (row.assigned_to && row.assignee_name) {
+    assignedTo = {
+      _id: String(row.assigned_to),
+      assigneeKey: `emp:${row.assigned_to}`,
+      employeeId: String(row.assigned_to),
+      userId: row.assigned_to_user_id
+        ? String(row.assigned_to_user_id)
+        : row.emp_user_id
+        ? String(row.emp_user_id)
+        : null,
+      employeeCode: row.assignee_code || '',
+      avatarUrl: row.assignee_avatar || '',
+      name: row.assignee_name,
+      email: row.assignee_email,
+      department: row.assignee_department,
+      role: row.assignee_role,
+      isAdmin: false,
+    };
+  } else if (row.assigned_to_user_id && row.user_assignee_name) {
+    assignedTo = {
+      _id: String(row.assigned_to_user_id),
+      assigneeKey: `user:${row.assigned_to_user_id}`,
+      employeeId: null,
+      userId: String(row.assigned_to_user_id),
+      employeeCode: '',
+      avatarUrl: row.user_assignee_avatar || '',
+      name: row.user_assignee_name,
+      email: row.user_assignee_email,
+      department: 'Administration',
+      role: 'Admin',
+      isAdmin: true,
+    };
+  } else if (row.assigned_to) {
+    assignedTo = String(row.assigned_to);
+  }
+
+  return {
+    _id: String(row.id),
+    id: row.id,
+    projectId: row.project_id ? String(row.project_id) : '',
+    project: row.project_id
+      ? {
+          _id: String(row.project_id),
+          name: row.project_name || '',
+          status: row.project_status || '',
+        }
+      : null,
+    title: row.title,
+    description: row.description || '',
+    assignedTo,
+    assignedBy: row.assigned_by
+      ? {
+          _id: String(row.assigned_by),
+          name: row.assigner_name || '',
+          email: row.assigner_email || '',
+          role: row.assigner_role || '',
+          avatarUrl: row.assigner_avatar || '',
+        }
+      : null,
+    status: row.status,
+    priority: row.priority,
+    dueDate: row.due_date || null,
+    completedAt: row.completed_at || null,
+    estimatedHours: Number(row.estimated_hours ?? 0),
+    loggedHours: Number(row.logged_hours ?? 0),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+};
 
 export const mapSetting = (row) => ({
   _id: String(row.id),

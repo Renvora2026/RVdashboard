@@ -39,15 +39,28 @@ const loadProjectsWithMembers = async (projectId = null, employeeId = null) => {
 
   const projectIds = projects.map((p) => p.id);
   const placeholders = projectIds.map(() => '?').join(',');
-  const memberRows = await query(
-    `SELECT pm.*, e.employee_code, e.name, e.email, e.department, e.role, u.avatar_url
-     FROM project_members pm
-     JOIN employees e ON e.id = pm.employee_id
-     LEFT JOIN users u ON u.employee_id = e.id AND u.role = 'employee'
-     WHERE pm.project_id IN (${placeholders})
-     ORDER BY pm.is_lead DESC, e.name ASC`,
-    projectIds
-  );
+  const [memberRows, taskStatRows] = await Promise.all([
+    query(
+      `SELECT pm.*, e.employee_code, e.name, e.email, e.department, e.role, u.avatar_url
+       FROM project_members pm
+       JOIN employees e ON e.id = pm.employee_id
+       LEFT JOIN users u ON u.employee_id = e.id AND u.role = 'employee'
+       WHERE pm.project_id IN (${placeholders})
+       ORDER BY pm.is_lead DESC, e.name ASC`,
+      projectIds
+    ),
+    query(
+      `SELECT project_id,
+              COUNT(*) AS total_tasks,
+              SUM(status = 'Done') AS done_tasks,
+              SUM(status IN ('In Progress', 'Review')) AS active_tasks,
+              SUM(status = 'Todo') AS todo_tasks
+       FROM tasks
+       WHERE project_id IN (${placeholders})
+       GROUP BY project_id`,
+      projectIds
+    ),
+  ]);
 
   const membersByProject = {};
   for (const m of memberRows) {
@@ -66,11 +79,31 @@ const loadProjectsWithMembers = async (projectId = null, employeeId = null) => {
     });
   }
 
+  const taskStatsByProject = {};
+  for (const s of taskStatRows) {
+    const total = Number(s.total_tasks || 0);
+    const done = Number(s.done_tasks || 0);
+    taskStatsByProject[s.project_id] = {
+      total,
+      done,
+      inProgress: Number(s.active_tasks || 0),
+      todo: Number(s.todo_tasks || 0),
+      percent: total > 0 ? Math.round((done / total) * 100) : 0,
+    };
+  }
+
   return projects.map((p) => {
     const teamMembers = membersByProject[p.id] || [];
     const myMembership = employeeId
       ? teamMembers.find((m) => String(m.employeeId) === String(employeeId))
       : null;
+    const taskProgress = taskStatsByProject[p.id] || {
+      total: 0,
+      done: 0,
+      inProgress: 0,
+      todo: 0,
+      percent: 0,
+    };
 
     const base = {
       _id: String(p.id),
@@ -81,6 +114,7 @@ const loadProjectsWithMembers = async (projectId = null, employeeId = null) => {
       startDate: p.start_date,
       endDate: p.end_date || null,
       status: p.status,
+      taskProgress,
       leadEmployee: p.lead_employee_id
         ? {
             _id: String(p.lead_employee_id),

@@ -245,6 +245,24 @@ export default function Projects() {
                     </p>
                   </div>
                 </div>
+
+                {/* Task-based Progress Bar */}
+                <div className="mb-4">
+                  <div className="flex items-center justify-between text-xs mb-1.5">
+                    <span className="font-semibold text-gray-600">
+                      Task Progress ({project.taskProgress?.done || 0}/{project.taskProgress?.total || 0} done)
+                    </span>
+                    <span className="font-bold text-renvora-blue">
+                      {project.taskProgress?.percent || 0}%
+                    </span>
+                  </div>
+                  <div className="w-full h-2 bg-gray-100 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-gradient-to-r from-renvora-blue to-renvora-cyan transition-all duration-300"
+                      style={{ width: `${project.taskProgress?.percent || 0}%` }}
+                    />
+                  </div>
+                </div>
               </div>
 
               {/* Lead & Team Members */}

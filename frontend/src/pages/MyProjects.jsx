@@ -226,6 +226,24 @@ export default function MyProjects() {
                   </div>
                 </div>
 
+                {/* Task-based Progress Bar */}
+                <div className="mb-4">
+                  <div className="flex items-center justify-between text-xs mb-1.5">
+                    <span className="font-semibold text-gray-600">
+                      Task Progress ({project.taskProgress?.done || 0}/{project.taskProgress?.total || 0} done)
+                    </span>
+                    <span className="font-bold text-renvora-blue">
+                      {project.taskProgress?.percent || 0}%
+                    </span>
+                  </div>
+                  <div className="w-full h-2 bg-gray-100 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-gradient-to-r from-renvora-blue to-renvora-cyan transition-all duration-300"
+                      style={{ width: `${project.taskProgress?.percent || 0}%` }}
+                    />
+                  </div>
+                </div>
+
                 {project.leadEmployee && (
                   <div className="mb-4 p-3 rounded-lg bg-amber-50/70 border border-amber-200/80 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5 min-w-0">

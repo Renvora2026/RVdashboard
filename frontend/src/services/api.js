@@ -118,6 +118,7 @@ export const leaveAPI = {
 // ========== TASK API CALLS ==========
 export const taskAPI = {
   getAll: (params) => apiClient.get('/tasks', { params }),
+  getMeta: () => apiClient.get('/tasks/meta'),
   create: (data) => apiClient.post('/tasks', data),
   update: (id, data) => apiClient.put(`/tasks/${id}`, data),
   delete: (id) => apiClient.delete(`/tasks/${id}`),

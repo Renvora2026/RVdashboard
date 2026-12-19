@@ -70,17 +70,34 @@ const generateEmployeeCode = async (employmentType = 'Full-Time', execQuery = qu
   return `RVT00${typeChar}${maxSeq + 1}`;
 };
 
-const linkPortalUserAccount = async (execQuery, { employeeId, name, email, portalPassword }) => {
+const linkPortalUserAccount = async (
+  execQuery,
+  { employeeId, name, email, portalPassword, isActive = true }
+) => {
   if (!portalPassword) return;
+  const activeFlag = isActive ? 1 : 0;
+  const hashed = await bcrypt.hash(portalPassword, 10);
+
+  const byEmployee = await execQuery(
+    "SELECT id FROM users WHERE employee_id = ? AND role = 'employee' LIMIT 1",
+    [employeeId]
+  );
+  if (byEmployee.length) {
+    await execQuery(
+      'UPDATE users SET name = ?, email = ?, password = ?, is_active = ? WHERE id = ?',
+      [name, email, hashed, activeFlag, byEmployee[0].id]
+    );
+    return;
+  }
+
   const existingUsers = await execQuery(
     'SELECT id, role, employee_id FROM users WHERE email = ? LIMIT 1',
     [email]
   );
-  const hashed = await bcrypt.hash(portalPassword, 10);
   if (!existingUsers.length) {
     await execQuery(
       'INSERT INTO users (name, email, password, role, employee_id, is_active) VALUES (?, ?, ?, ?, ?, ?)',
-      [name, email, hashed, 'employee', employeeId, 1]
+      [name, email, hashed, 'employee', employeeId, activeFlag]
     );
   } else if (existingUsers[0].role === 'employee') {
     const linkedEmp = existingUsers[0].employee_id
@@ -88,8 +105,8 @@ const linkPortalUserAccount = async (execQuery, { employeeId, name, email, porta
       : [];
     if (!linkedEmp.length) {
       await execQuery(
-        'UPDATE users SET name = ?, email = ?, password = ?, employee_id = ?, is_active = 1 WHERE id = ?',
-        [name, email, hashed, employeeId, existingUsers[0].id]
+        'UPDATE users SET name = ?, email = ?, password = ?, employee_id = ?, is_active = ? WHERE id = ?',
+        [name, email, hashed, employeeId, activeFlag, existingUsers[0].id]
       );
     }
   }
@@ -535,7 +552,12 @@ router.put('/:id', authenticate, requireRole('admin'), async (req, res) => {
       emergencyContact,
       workFromHome,
       status,
+      portalPassword,
     } = req.body;
+
+    if (portalPassword && String(portalPassword).length < 6) {
+      return res.status(400).json({ message: 'Portal password must be at least 6 characters' });
+    }
 
     const updatedName = name !== undefined ? name.trim() : current.name;
     const updatedEmail = email !== undefined ? email.trim().toLowerCase() : current.email;
@@ -584,12 +606,22 @@ router.put('/:id', authenticate, requireRole('admin'), async (req, res) => {
       ]
     );
 
-    await query('UPDATE users SET name = ?, email = ?, is_active = ? WHERE employee_id = ?', [
-      updatedName,
-      updatedEmail,
-      updatedStatus === 'active' ? 1 : 0,
-      current.id,
-    ]);
+    if (portalPassword) {
+      await linkPortalUserAccount(query, {
+        employeeId: current.id,
+        name: updatedName,
+        email: updatedEmail,
+        portalPassword: String(portalPassword),
+        isActive: updatedStatus === 'active',
+      });
+    } else {
+      await query('UPDATE users SET name = ?, email = ?, is_active = ? WHERE employee_id = ?', [
+        updatedName,
+        updatedEmail,
+        updatedStatus === 'active' ? 1 : 0,
+        current.id,
+      ]);
+    }
 
     const rows = await query('SELECT * FROM employees WHERE id = ? LIMIT 1', [current.id]);
     res.status(200).json(mapEmployee(rows[0]));

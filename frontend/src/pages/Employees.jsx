@@ -221,15 +221,26 @@ export default function Employees() {
                           {Number(employee.salary) === 0 ? 'Unpaid (₹0)' : formatCurrency(employee.salary)}
                         </td>
                         <td className="px-6 py-4 text-sm">
-                          {portal?.isActive ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800">
-                              <CheckCircle2 size={13} /> Active
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-600">
-                              Not Set
-                            </span>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => setPortalEmployee(employee)}
+                            title="Click to configure Employee Portal login"
+                            className="focus:outline-none"
+                          >
+                            {portal?.isActive ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800 hover:bg-green-200 transition-colors">
+                                <CheckCircle2 size={13} /> Active
+                              </span>
+                            ) : portal ? (
+                              <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-amber-100 text-amber-800 hover:bg-amber-200 transition-colors">
+                                Inactive
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-600 hover:bg-blue-50 hover:text-renvora-blue transition-colors">
+                                Not Set
+                              </span>
+                            )}
+                          </button>
                         </td>
                         <td className="px-6 py-4 text-center">
                           <div className="flex items-center justify-center gap-1.5">
@@ -417,6 +428,7 @@ export default function Employees() {
         {selectedEmployee && (
           <EmployeeForm
             employee={selectedEmployee}
+            existingAccess={accessMap[selectedEmployee._id]}
             onClose={() => setIsEditModalOpen(false)}
             onSuccess={(updatedEmployee) => {
               const normalized = normalizeEmployee(updatedEmployee);
@@ -424,6 +436,7 @@ export default function Employees() {
                 current.map((emp) => (emp._id === normalized._id ? normalized : emp))
               );
               setSelectedEmployee(normalized);
+              fetchEmployees();
               setIsEditModalOpen(false);
             }}
           />
@@ -446,6 +459,7 @@ export default function Employees() {
                 ...prev,
                 [portalEmployee._id]: access,
               }));
+              fetchEmployees();
               setPortalEmployee(null);
             }}
           />
@@ -455,11 +469,11 @@ export default function Employees() {
   );
 }
 
-function EmployeeForm({ employee, onClose, onSuccess }) {
+function EmployeeForm({ employee, existingAccess, onClose, onSuccess }) {
   const isEdit = Boolean(employee);
   const [formData, setFormData] = useState(() =>
     employee
-      ? normalizeEmployee(employee)
+      ? { ...normalizeEmployee(employee), portalPassword: '' }
       : {
           employeeCode: '',
           name: '',
@@ -497,7 +511,10 @@ function EmployeeForm({ employee, onClose, onSuccess }) {
   const handleSubmit = async (e) => {
     e.preventDefault();
     const { isValid, errors: validationErrors } = validateEmployeeForm(formData);
-    if (!isValid) {
+    if (formData.portalPassword && formData.portalPassword.length < 6) {
+      validationErrors.portalPassword = 'Portal password must be at least 6 characters';
+    }
+    if (!isValid || validationErrors.portalPassword) {
       setErrors(validationErrors);
       return;
     }
@@ -771,21 +788,49 @@ function EmployeeForm({ employee, onClose, onSuccess }) {
         )}
       </div>
 
-      {!isEdit && (
-        <div className="bg-renvora-surface border border-blue-100 rounded-lg p-3">
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            Employee Portal Password (Optional — enables self-service login immediately)
+      <div className="bg-renvora-surface border border-blue-100 rounded-lg p-3">
+        <div className="flex items-center justify-between gap-2 mb-1">
+          <label className="block text-sm font-medium text-gray-700">
+            {isEdit
+              ? existingAccess
+                ? 'Reset Portal Password (Optional)'
+                : 'Set Portal Password (to activate Portal Login)'
+              : 'Employee Portal Password (Optional — enables self-service login immediately)'}
           </label>
-          <input
-            type="password"
-            name="portalPassword"
-            placeholder="Min 6 characters (leave blank to set later)"
-            value={formData.portalPassword || ''}
-            onChange={handleChange}
-            className="w-full px-3 py-2 border border-gray-300 rounded-lg bg-white text-sm focus:outline-none focus:ring-2 focus:ring-renvora-blue"
-          />
+          {isEdit && (
+            <span
+              className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
+                existingAccess?.isActive
+                  ? 'bg-green-100 text-green-800'
+                  : existingAccess
+                  ? 'bg-amber-100 text-amber-800'
+                  : 'bg-gray-100 text-gray-600'
+              }`}
+            >
+              Portal: {existingAccess?.isActive ? 'Active' : existingAccess ? 'Inactive' : 'Not Set'}
+            </span>
+          )}
         </div>
-      )}
+        <input
+          type="password"
+          name="portalPassword"
+          placeholder={
+            isEdit
+              ? existingAccess
+                ? 'Min 6 characters (leave blank to keep current password)'
+                : 'Min 6 characters to create & activate portal login'
+              : 'Min 6 characters (leave blank to set later)'
+          }
+          value={formData.portalPassword || ''}
+          onChange={handleChange}
+          className={`w-full px-3 py-2 border rounded-lg bg-white text-sm focus:outline-none focus:ring-2 focus:ring-renvora-blue ${
+            errors.portalPassword ? 'border-red-500' : 'border-gray-300'
+          }`}
+        />
+        {errors.portalPassword && (
+          <p className="text-red-500 text-xs mt-1">{errors.portalPassword}</p>
+        )}
+      </div>
 
       <div className="flex gap-4 mt-6">
         <button
@@ -813,6 +858,12 @@ function PortalAccessForm({ employee, existingAccess, onClose, onSuccess }) {
   const [isActive, setIsActive] = useState(existingAccess?.isActive ?? true);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setPassword('');
+    setIsActive(existingAccess?.isActive ?? true);
+    setError('');
+  }, [employee?._id, existingAccess]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();

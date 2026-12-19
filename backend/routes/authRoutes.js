@@ -687,10 +687,11 @@ router.post('/employee-access', authenticate, requireRole('admin'), async (req, 
       return res.status(404).json({ message: 'Employee not found' });
     }
 
-    const normalizedEmail = employee.email.toLowerCase();
-    const existingUsers = await query('SELECT * FROM users WHERE employee_id = ? LIMIT 1', [
-      employee.id,
-    ]);
+    const normalizedEmail = employee.email.trim().toLowerCase();
+    const existingUsers = await query(
+      "SELECT * FROM users WHERE employee_id = ? AND role = 'employee' LIMIT 1",
+      [employee.id]
+    );
     const existingUser = existingUsers[0];
 
     if (!existingUser) {
@@ -727,7 +728,7 @@ router.post('/employee-access', authenticate, requireRole('admin'), async (req, 
 
         // Re-link orphaned employee user account left over from an earlier delete
         await query(
-          'UPDATE users SET name = ?, email = ?, password = ?, employee_id = ?, is_active = ? WHERE id = ?',
+          "UPDATE users SET name = ?, email = ?, password = ?, role = 'employee', employee_id = ?, is_active = ? WHERE id = ?",
           [employee.name, normalizedEmail, hashed, employee.id, isActive ? 1 : 0, conflict.id]
         );
       } else {
@@ -743,16 +744,14 @@ router.post('/employee-access', authenticate, requireRole('admin'), async (req, 
         }
         const hashed = await bcrypt.hash(password, 10);
         await query(
-          'UPDATE users SET name = ?, email = ?, password = ?, is_active = ? WHERE id = ?',
+          "UPDATE users SET name = ?, email = ?, password = ?, role = 'employee', is_active = ? WHERE id = ?",
           [employee.name, normalizedEmail, hashed, isActive ? 1 : 0, existingUser.id]
         );
       } else {
-        await query('UPDATE users SET name = ?, email = ?, is_active = ? WHERE id = ?', [
-          employee.name,
-          normalizedEmail,
-          isActive ? 1 : 0,
-          existingUser.id,
-        ]);
+        await query(
+          "UPDATE users SET name = ?, email = ?, role = 'employee', is_active = ? WHERE id = ?",
+          [employee.name, normalizedEmail, isActive ? 1 : 0, existingUser.id]
+        );
       }
     }
 

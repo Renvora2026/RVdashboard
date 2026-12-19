@@ -9,7 +9,9 @@ export const validatePhone = (phone) => {
 };
 
 export const validateSalary = (salary) => {
-  return salary > 0;
+  if (salary === '' || salary === null || salary === undefined) return false;
+  const numericSalary = Number(salary);
+  return !Number.isNaN(numericSalary) && numericSalary >= 0;
 };
 
 export const validateDateRange = (fromDate, toDate) => {

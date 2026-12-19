@@ -92,6 +92,7 @@ export const employeeAPI = {
   updateMe: (data) => apiClient.put('/employees/me', data),
   getById: (id) => apiClient.get(`/employees/${id}`),
   create: (data) => apiClient.post('/employees', data),
+  bulkCreate: (employees) => apiClient.post('/employees/bulk', { employees }),
   update: (id, data) => apiClient.put(`/employees/${id}`, data),
   delete: (id) => apiClient.delete(`/employees/${id}`),
   getByDepartment: () => apiClient.get('/employees/stats/department'),

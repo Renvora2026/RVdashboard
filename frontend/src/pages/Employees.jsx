@@ -1,7 +1,18 @@
 import React, { useState, useEffect } from 'react';
-import { Search, Plus, Edit2, Trash2, Eye, AlertCircle, KeyRound, CheckCircle2 } from 'lucide-react';
+import {
+  Search,
+  Plus,
+  Edit2,
+  Trash2,
+  Eye,
+  AlertCircle,
+  KeyRound,
+  CheckCircle2,
+  FileSpreadsheet,
+} from 'lucide-react';
 import Modal from '../components/Modal';
 import SquareAvatar from '../components/SquareAvatar';
+import BulkEmployeeImportModal from '../components/BulkEmployeeImportModal';
 import { employeeAPI, authAPI } from '../services/api';
 import { validateEmployeeForm } from '../utils/validation';
 import { formatCurrency } from '../utils/formatters';
@@ -52,6 +63,7 @@ export default function Employees() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [isBulkModalOpen, setIsBulkModalOpen] = useState(false);
   const [selectedEmployee, setSelectedEmployee] = useState(null);
   const [isViewModalOpen, setIsViewModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -108,13 +120,23 @@ export default function Employees() {
           <h1 className="text-2xl sm:text-3xl font-bold text-gray-800">Employees</h1>
           <p className="text-gray-600 mt-1">Manage personal details, roles, and employee portal access</p>
         </div>
-        <button
-          onClick={() => setIsAddModalOpen(true)}
-          className="flex items-center gap-2 bg-renvora-blue hover:bg-renvora-deep text-white font-medium py-2 px-4 rounded-lg transition-colors shadow-sm"
-        >
-          <Plus size={20} />
-          Add Employee
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setIsBulkModalOpen(true)}
+            className="flex items-center gap-2 bg-white border border-gray-300 hover:bg-gray-50 text-gray-800 font-medium py-2 px-4 rounded-lg transition-colors shadow-sm"
+          >
+            <FileSpreadsheet size={19} className="text-renvora-blue" />
+            Bulk Upload (Excel)
+          </button>
+          <button
+            onClick={() => setIsAddModalOpen(true)}
+            className="flex items-center gap-2 bg-renvora-blue hover:bg-renvora-deep text-white font-medium py-2 px-4 rounded-lg transition-colors shadow-sm"
+          >
+            <Plus size={20} />
+            Add Employee
+          </button>
+        </div>
       </div>
 
       <div className="mb-6 flex flex-col sm:flex-row gap-4">
@@ -196,7 +218,7 @@ export default function Employees() {
                           </div>
                         </td>
                         <td className="px-6 py-4 text-sm font-semibold text-gray-800">
-                          {formatCurrency(employee.salary)}
+                          {Number(employee.salary) === 0 ? 'Unpaid (₹0)' : formatCurrency(employee.salary)}
                         </td>
                         <td className="px-6 py-4 text-sm">
                           {portal?.isActive ? (
@@ -313,7 +335,11 @@ export default function Employees() {
             </div>
             <div>
               <label className="block font-medium text-gray-500">Salary</label>
-              <p className="text-gray-800 font-semibold mt-0.5">{formatCurrency(selectedEmployee.salary)}</p>
+              <p className="text-gray-800 font-semibold mt-0.5">
+                {Number(selectedEmployee.salary) === 0
+                  ? 'Unpaid (₹0)'
+                  : formatCurrency(selectedEmployee.salary)}
+              </p>
             </div>
             <div>
               <label className="block font-medium text-gray-500">Joining Date / DOB</label>
@@ -347,6 +373,20 @@ export default function Employees() {
 
       {/* Add Employee Modal */}
       <Modal isOpen={isAddModalOpen} onClose={() => setIsAddModalOpen(false)} title="Add New Employee">
+        <div className="mb-4 flex items-center justify-between gap-3 p-3 bg-blue-50 border border-blue-100 rounded-lg text-xs text-gray-700">
+          <span>Adding multiple employees or interns at once?</span>
+          <button
+            type="button"
+            onClick={() => {
+              setIsAddModalOpen(false);
+              setIsBulkModalOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-blue-200 text-renvora-blue hover:bg-blue-100/50 rounded-md font-semibold shrink-0"
+          >
+            <FileSpreadsheet size={14} />
+            Bulk Upload via Excel
+          </button>
+        </div>
         <EmployeeForm
           onClose={() => setIsAddModalOpen(false)}
           onSuccess={(newEmployee) => {
@@ -356,6 +396,21 @@ export default function Employees() {
           }}
         />
       </Modal>
+
+      {/* Bulk Upload Employees Modal */}
+      <BulkEmployeeImportModal
+        isOpen={isBulkModalOpen}
+        onClose={() => setIsBulkModalOpen(false)}
+        existingEmployees={employees}
+        onSuccess={(result) => {
+          const imported = (result?.employees || []).map(normalizeEmployee);
+          if (imported.length) {
+            setEmployees((current) => [...imported, ...current]);
+          }
+          fetchEmployees();
+          setIsBulkModalOpen(false);
+        }}
+      />
 
       {/* Edit Employee Modal */}
       <Modal isOpen={isEditModalOpen} onClose={() => setIsEditModalOpen(false)} title="Edit Employee">
@@ -599,10 +654,14 @@ function EmployeeForm({ employee, onClose, onSuccess }) {
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Salary (INR)</label>
+          <label className="block text-sm font-medium text-gray-700 mb-1">
+            Salary (INR) <span className="text-xs font-normal text-gray-500">(0 for unpaid)</span>
+          </label>
           <input
             type="number"
+            min="0"
             name="salary"
+            placeholder="0 for unpaid"
             className={`w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-renvora-blue ${
               errors.salary ? 'border-red-500' : 'border-gray-300'
             }`}

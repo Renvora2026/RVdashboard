@@ -8,11 +8,46 @@ import { deleteAvatarFile } from '../utils/avatarStorage.js';
 const router = express.Router();
 
 const VALID_EMPLOYMENT_TYPES = ['Full-Time', 'Part-Time', 'Contract', 'Intern'];
+const VALID_DEPARTMENTS = ['Engineering', 'Sales', 'HR', 'Marketing', 'Operations', 'Finance'];
 
-const generateEmployeeCode = async (employmentType = 'Full-Time') => {
-  const typeChar = String(employmentType || '').trim().toLowerCase() === 'intern' ? 'I' : 'E';
+const isValidSalary = (salary) => {
+  if (salary === undefined || salary === null || salary === '') return false;
+  const numericSalary = Number(salary);
+  return Number.isFinite(numericSalary) && numericSalary >= 0;
+};
+
+const normalizeEmploymentType = (value, roleHint = '') => {
+  const raw = String(value || '').trim().toLowerCase();
+  if (!raw) {
+    return String(roleHint || '').toLowerCase().includes('intern') ? 'Intern' : 'Full-Time';
+  }
+  if (raw === 'employee' || raw === 'full time' || raw === 'full-time' || raw === 'fulltime') {
+    return 'Full-Time';
+  }
+  if (raw === 'part time' || raw === 'part-time' || raw === 'parttime') {
+    return 'Part-Time';
+  }
+  if (raw === 'contract' || raw === 'contractor') {
+    return 'Contract';
+  }
+  if (raw === 'intern' || raw === 'internship') {
+    return 'Intern';
+  }
+  return String(value).trim();
+};
+
+const normalizeDepartment = (value) => {
+  const raw = String(value || '').trim().toLowerCase();
+  const match = VALID_DEPARTMENTS.find((dept) => dept.toLowerCase() === raw);
+  return match || String(value || '').trim();
+};
+
+const getEmployeeTypeChar = (employmentType = 'Full-Time') =>
+  String(employmentType || '').trim().toLowerCase() === 'intern' ? 'I' : 'E';
+
+const getMaxEmployeeSequence = async (execQuery, typeChar) => {
   const prefix = `RVT00${typeChar}`;
-  const rows = await query(
+  const rows = await execQuery(
     'SELECT employee_code FROM employees WHERE employee_code LIKE ? OR employee_code LIKE ?',
     [`${prefix}%`, `RVT - 00${typeChar}%`]
   );
@@ -26,8 +61,38 @@ const generateEmployeeCode = async (employmentType = 'Full-Time') => {
       if (num > maxSeq) maxSeq = num;
     }
   }
+  return maxSeq;
+};
 
-  return `${prefix}${maxSeq + 1}`;
+const generateEmployeeCode = async (employmentType = 'Full-Time', execQuery = query) => {
+  const typeChar = getEmployeeTypeChar(employmentType);
+  const maxSeq = await getMaxEmployeeSequence(execQuery, typeChar);
+  return `RVT00${typeChar}${maxSeq + 1}`;
+};
+
+const linkPortalUserAccount = async (execQuery, { employeeId, name, email, portalPassword }) => {
+  if (!portalPassword) return;
+  const existingUsers = await execQuery(
+    'SELECT id, role, employee_id FROM users WHERE email = ? LIMIT 1',
+    [email]
+  );
+  const hashed = await bcrypt.hash(portalPassword, 10);
+  if (!existingUsers.length) {
+    await execQuery(
+      'INSERT INTO users (name, email, password, role, employee_id, is_active) VALUES (?, ?, ?, ?, ?, ?)',
+      [name, email, hashed, 'employee', employeeId, 1]
+    );
+  } else if (existingUsers[0].role === 'employee') {
+    const linkedEmp = existingUsers[0].employee_id
+      ? await execQuery('SELECT id FROM employees WHERE id = ? LIMIT 1', [existingUsers[0].employee_id])
+      : [];
+    if (!linkedEmp.length) {
+      await execQuery(
+        'UPDATE users SET name = ?, email = ?, password = ?, employee_id = ?, is_active = 1 WHERE id = ?',
+        [name, email, hashed, employeeId, existingUsers[0].id]
+      );
+    }
+  }
 };
 
 // GET all employees
@@ -150,6 +215,218 @@ router.get('/stats/department', authenticate, async (req, res) => {
   }
 });
 
+// POST bulk import employees from Excel (Admin only)
+router.post('/bulk', authenticate, requireRole('admin'), async (req, res) => {
+  const rowsInput = req.body?.employees;
+  if (!Array.isArray(rowsInput) || rowsInput.length === 0) {
+    return res.status(400).json({ message: 'Please provide at least one employee row to import.' });
+  }
+  if (rowsInput.length > 500) {
+    return res.status(400).json({ message: 'Bulk upload supports up to 500 rows per batch.' });
+  }
+
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const seenEmails = new Set();
+  const seenCodes = new Set();
+  const validationErrors = [];
+  const preparedRows = [];
+
+  for (let idx = 0; idx < rowsInput.length; idx += 1) {
+    const row = rowsInput[idx] || {};
+    const rowNum = idx + 1;
+    const name = String(row.name || '').trim();
+    const email = String(row.email || '').trim().toLowerCase();
+    const phone = String(row.phone || '').trim();
+    const role = String(row.role || '').trim();
+    const employmentType = normalizeEmploymentType(row.employmentType, role);
+    const department = normalizeDepartment(row.department);
+    const salary = row.salary === '' || row.salary === undefined || row.salary === null ? 0 : row.salary;
+    const joiningDate = row.joiningDate ? String(row.joiningDate).trim().split('T')[0] : '';
+    const dateOfBirth = row.dateOfBirth ? String(row.dateOfBirth).trim().split('T')[0] : null;
+    const address = String(row.address || '').trim();
+    const employeeCode = String(row.employeeCode || '').trim().toUpperCase();
+    const portalPassword = row.portalPassword ? String(row.portalPassword) : '';
+
+    const rowIssues = [];
+    if (!name) rowIssues.push('Name is required');
+    if (!email || !emailRegex.test(email)) rowIssues.push('Valid email is required');
+    if (!phone) rowIssues.push('Phone is required');
+    if (!VALID_DEPARTMENTS.includes(department)) {
+      rowIssues.push(`Department must be one of: ${VALID_DEPARTMENTS.join(', ')}`);
+    }
+    if (!role) rowIssues.push('Role is required');
+    if (!VALID_EMPLOYMENT_TYPES.includes(employmentType)) {
+      rowIssues.push(`Employment Type must be one of: ${VALID_EMPLOYMENT_TYPES.join(', ')}`);
+    }
+    if (!isValidSalary(salary)) rowIssues.push('Salary must be 0 or greater');
+    if (!joiningDate || Number.isNaN(new Date(joiningDate).getTime())) {
+      rowIssues.push('Valid Joining Date (YYYY-MM-DD) is required');
+    }
+    if (dateOfBirth && Number.isNaN(new Date(dateOfBirth).getTime())) {
+      rowIssues.push('Date of Birth must be a valid date (YYYY-MM-DD)');
+    }
+    if (!address) rowIssues.push('Address is required');
+    if (portalPassword && portalPassword.length < 6) {
+      rowIssues.push('Portal password must be at least 6 characters');
+    }
+
+    if (email) {
+      if (seenEmails.has(email)) rowIssues.push('Duplicate email in uploaded file');
+      seenEmails.add(email);
+    }
+    if (employeeCode) {
+      if (seenCodes.has(employeeCode)) rowIssues.push('Duplicate Employee ID in uploaded file');
+      seenCodes.add(employeeCode);
+    }
+
+    if (rowIssues.length) {
+      validationErrors.push(`Row ${rowNum}${name ? ` (${name})` : ''}: ${rowIssues.join('; ')}`);
+      continue;
+    }
+
+    preparedRows.push({
+      rowNum,
+      employeeCode,
+      name,
+      email,
+      phone,
+      department,
+      role,
+      employmentType,
+      salary: Number(salary),
+      joiningDate,
+      dateOfBirth,
+      address,
+      emergencyContact: {
+        name: String(row.emergencyContact?.name || row.emergencyContactName || '').trim(),
+        relationship: String(row.emergencyContact?.relationship || row.emergencyContactRelationship || '').trim(),
+        phone: String(row.emergencyContact?.phone || row.emergencyContactPhone || '').trim(),
+      },
+      workFromHome:
+        row.workFromHome === true ||
+        row.workFromHome === 1 ||
+        ['true', 'yes', '1', 'wfh'].includes(String(row.workFromHome || '').trim().toLowerCase()),
+      portalPassword,
+    });
+  }
+
+  if (validationErrors.length) {
+    return res.status(400).json({
+      message: validationErrors.slice(0, 5).join(' | '),
+      errors: validationErrors,
+    });
+  }
+
+  let conn;
+  try {
+    conn = await getPool().getConnection();
+    await conn.beginTransaction();
+    const txQuery = async (sql, params = []) => {
+      const [rows] = await conn.query(sql, params);
+      return rows;
+    };
+
+    const existingEmails = await txQuery('SELECT email, employee_code FROM employees');
+    const existingEmailSet = new Set(existingEmails.map((r) => String(r.email || '').toLowerCase()));
+    const existingCodeSet = new Set(existingEmails.map((r) => String(r.employee_code || '').toUpperCase()));
+
+    const conflictErrors = [];
+    for (const item of preparedRows) {
+      if (existingEmailSet.has(item.email)) {
+        conflictErrors.push(`Row ${item.rowNum} (${item.email}): Employee email already exists`);
+      }
+      if (item.employeeCode && existingCodeSet.has(item.employeeCode)) {
+        conflictErrors.push(`Row ${item.rowNum} (${item.employeeCode}): Employee ID already exists`);
+      }
+    }
+
+    if (conflictErrors.length) {
+      await conn.rollback();
+      return res.status(409).json({
+        message: conflictErrors.slice(0, 5).join(' | '),
+        errors: conflictErrors,
+      });
+    }
+
+    const seqByType = {
+      E: await getMaxEmployeeSequence(txQuery, 'E'),
+      I: await getMaxEmployeeSequence(txQuery, 'I'),
+    };
+    const usedCodes = new Set(existingCodeSet);
+    for (const item of preparedRows) {
+      if (item.employeeCode) usedCodes.add(item.employeeCode);
+    }
+
+    const insertedIds = [];
+    for (const item of preparedRows) {
+      let code = item.employeeCode;
+      if (!code) {
+        const typeChar = getEmployeeTypeChar(item.employmentType);
+        do {
+          seqByType[typeChar] += 1;
+          code = `RVT00${typeChar}${seqByType[typeChar]}`;
+        } while (usedCodes.has(code));
+        usedCodes.add(code);
+      }
+
+      const result = await txQuery(
+        `INSERT INTO employees
+         (employee_code, name, email, phone, department, role, employment_type, salary,
+          joining_date, date_of_birth, address,
+          emergency_contact_name, emergency_contact_relationship, emergency_contact_phone, work_from_home)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          code,
+          item.name,
+          item.email,
+          item.phone,
+          item.department,
+          item.role,
+          item.employmentType,
+          item.salary,
+          item.joiningDate,
+          item.dateOfBirth,
+          item.address,
+          item.emergencyContact.name,
+          item.emergencyContact.relationship,
+          item.emergencyContact.phone,
+          item.workFromHome ? 1 : 0,
+        ]
+      );
+
+      const newEmployeeId = result.insertId;
+      insertedIds.push(newEmployeeId);
+
+      await linkPortalUserAccount(txQuery, {
+        employeeId: newEmployeeId,
+        name: item.name,
+        email: item.email,
+        portalPassword: item.portalPassword,
+      });
+    }
+
+    await conn.commit();
+
+    const placeholders = insertedIds.map(() => '?').join(', ');
+    const createdRows = await query(
+      `SELECT * FROM employees WHERE id IN (${placeholders}) ORDER BY id DESC`,
+      insertedIds
+    );
+    res.status(201).json({
+      importedCount: createdRows.length,
+      employees: createdRows.map(mapEmployee),
+    });
+  } catch (error) {
+    if (conn) await conn.rollback();
+    if (error.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({ message: 'Duplicate employee email or code found during import' });
+    }
+    res.status(500).json({ message: error.message });
+  } finally {
+    if (conn) conn.release();
+  }
+});
+
 // POST create new employee (Admin only)
 router.post('/', authenticate, requireRole('admin'), async (req, res) => {
   try {
@@ -170,7 +447,7 @@ router.post('/', authenticate, requireRole('admin'), async (req, res) => {
       portalPassword,
     } = req.body;
 
-    if (!name || !email || !phone || !department || !role || !employmentType || !salary || !joiningDate || !address) {
+    if (!name || !email || !phone || !department || !role || !employmentType || !isValidSalary(salary) || !joiningDate || !address) {
       return res.status(400).json({ message: 'All required employee fields (including Employment Type) must be provided' });
     }
     if (!VALID_EMPLOYMENT_TYPES.includes(employmentType)) {
@@ -217,29 +494,12 @@ router.post('/', authenticate, requireRole('admin'), async (req, res) => {
 
     const newEmployeeId = result.insertId;
 
-    if (portalPassword) {
-      const existingUsers = await query(
-        'SELECT id, role, employee_id FROM users WHERE email = ? LIMIT 1',
-        [normalizedEmail]
-      );
-      const hashed = await bcrypt.hash(portalPassword, 10);
-      if (!existingUsers.length) {
-        await query(
-          'INSERT INTO users (name, email, password, role, employee_id, is_active) VALUES (?, ?, ?, ?, ?, ?)',
-          [name.trim(), normalizedEmail, hashed, 'employee', newEmployeeId, 1]
-        );
-      } else if (existingUsers[0].role === 'employee') {
-        const linkedEmp = existingUsers[0].employee_id
-          ? await query('SELECT id FROM employees WHERE id = ? LIMIT 1', [existingUsers[0].employee_id])
-          : [];
-        if (!linkedEmp.length) {
-          await query(
-            'UPDATE users SET name = ?, email = ?, password = ?, employee_id = ?, is_active = 1 WHERE id = ?',
-            [name.trim(), normalizedEmail, hashed, newEmployeeId, existingUsers[0].id]
-          );
-        }
-      }
-    }
+    await linkPortalUserAccount(query, {
+      employeeId: newEmployeeId,
+      name: name.trim(),
+      email: normalizedEmail,
+      portalPassword,
+    });
 
     const rows = await query('SELECT * FROM employees WHERE id = ? LIMIT 1', [newEmployeeId]);
     res.status(201).json(mapEmployee(rows[0]));

@@ -56,18 +56,32 @@ jobs:
             const serverDir = process.env.FTP_SERVER_DIR || "./";
             const script = [
               "set cmd:fail-exit true;",
+              "set dns:order \"inet\";",
               "set ftp:passive-mode true;",
               "set ftp:prefer-epsv false;",
+              "set ftp:use-fxp false;",
               ...sslLines,
-              "set net:max-retries 5;",
-              "set net:reconnect-interval-base 3;",
-              "set net:timeout 30;",
+              "set net:max-retries 10;",
+              "set net:persist-retries 5;",
+              "set net:reconnect-interval-base 5;",
+              "set net:reconnect-interval-max 15;",
+              "set net:timeout 60;",
               `open -p 21 ${q(process.env.FTP_SERVER)};`,
               `user ${q(process.env.FTP_USERNAME)} ${q(process.env.FTP_PASSWORD)};`,
-              `mirror -R --delete --verbose --no-perms --exclude-glob .well-known --exclude-glob .well-known/** --exclude-glob .ftp-deploy-sync-state.json ./frontend/dist/ ${q(serverDir)};`,
+              `mirror -R --delete --verbose --no-perms --parallel=1 --exclude-glob .well-known --exclude-glob .well-known/** --exclude-glob .ftp-deploy-sync-state.json ./frontend/dist/ ${q(serverDir)};`,
               "bye",
             ].join("\n");
-            execFileSync("lftp", [], { input: script, stdio: ["pipe", "inherit", "inherit"] });
+            const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+            for (let attempt = 1; attempt <= 2; attempt += 1) {
+              try {
+                execFileSync("lftp", [], { input: script, stdio: ["pipe", "inherit", "inherit"] });
+                break;
+              } catch (err) {
+                if (attempt === 2) throw err;
+                console.warn(`FTP deploy attempt ${attempt} failed, retrying in 15s...`);
+                sleep(15000);
+              }
+            }
           '
 
       - name: Publish built frontend to frontend-build branch

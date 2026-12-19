@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, lazy, Suspense } from 'react';
 import {
   Search,
   Plus,
@@ -12,7 +12,8 @@ import {
 } from 'lucide-react';
 import Modal from '../components/Modal';
 import SquareAvatar from '../components/SquareAvatar';
-import BulkEmployeeImportModal from '../components/BulkEmployeeImportModal';
+
+const BulkEmployeeImportModal = lazy(() => import('../components/BulkEmployeeImportModal'));
 import { employeeAPI, authAPI } from '../services/api';
 import { validateEmployeeForm } from '../utils/validation';
 import { formatCurrency } from '../utils/formatters';
@@ -409,19 +410,23 @@ export default function Employees() {
       </Modal>
 
       {/* Bulk Upload Employees Modal */}
-      <BulkEmployeeImportModal
-        isOpen={isBulkModalOpen}
-        onClose={() => setIsBulkModalOpen(false)}
-        existingEmployees={employees}
-        onSuccess={(result) => {
-          const imported = (result?.employees || []).map(normalizeEmployee);
-          if (imported.length) {
-            setEmployees((current) => [...imported, ...current]);
-          }
-          fetchEmployees();
-          setIsBulkModalOpen(false);
-        }}
-      />
+      {isBulkModalOpen && (
+        <Suspense fallback={null}>
+          <BulkEmployeeImportModal
+            isOpen={isBulkModalOpen}
+            onClose={() => setIsBulkModalOpen(false)}
+            existingEmployees={employees}
+            onSuccess={(result) => {
+              const imported = (result?.employees || []).map(normalizeEmployee);
+              if (imported.length) {
+                setEmployees((current) => [...imported, ...current]);
+              }
+              fetchEmployees();
+              setIsBulkModalOpen(false);
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Edit Employee Modal */}
       <Modal isOpen={isEditModalOpen} onClose={() => setIsEditModalOpen(false)} title="Edit Employee">

@@ -2,6 +2,7 @@ import express from 'express';
 import { query } from '../config/db.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
 import { mapAttendance, mapEmployee, mapLeave } from '../utils/serializers.js';
+import { compareEmployeeCodes, sortByEmployeeCode } from '../utils/sorting.js';
 
 const router = express.Router();
 
@@ -121,6 +122,7 @@ const mapRecommendation = (employee, attendancePercentageMonth) => {
 
   return {
     _id: String(employee.id),
+    employeeCode: employee.employee_code || '',
     name: employee.name,
     email: employee.email,
     department: employee.department,
@@ -144,18 +146,25 @@ router.get('/dashboard-summary', authenticate, requireRole('admin'), async (req,
     const [employees, attendanceToday, pendingLeaves, openTaskRows] = await Promise.all([
       query("SELECT * FROM employees WHERE status = 'active' ORDER BY created_at DESC"),
       query(
-        `SELECT a.*, e.name AS emp_name, e.email AS emp_email, e.department AS emp_department
+        `SELECT a.*, e.employee_code AS emp_code, e.name AS emp_name, e.email AS emp_email, e.department AS emp_department
          FROM attendance a JOIN employees e ON e.id = a.employee_id
          WHERE a.date = ? ORDER BY a.created_at DESC`,
         [todayIst]
       ),
       query(
-        `SELECT l.*, e.name AS emp_name, e.email AS emp_email, e.department AS emp_department
+        `SELECT l.*, e.employee_code AS emp_code, e.name AS emp_name, e.email AS emp_email, e.department AS emp_department
          FROM leaves l JOIN employees e ON e.id = l.employee_id
          WHERE l.status = 'Pending' ORDER BY l.created_at DESC`
       ),
       query("SELECT COUNT(*) AS open_count FROM tasks WHERE status <> 'Done'"),
     ]);
+
+    attendanceToday.sort((a, b) =>
+      compareEmployeeCodes(a.emp_code, b.emp_code, a.emp_name, b.emp_name)
+    );
+    pendingLeaves.sort((a, b) =>
+      compareEmployeeCodes(a.emp_code, b.emp_code, a.emp_name, b.emp_name)
+    );
 
     const departmentCounts = employees.reduce((acc, emp) => {
       acc[emp.department] = (acc[emp.department] || 0) + 1;
@@ -196,7 +205,11 @@ router.get('/promotion-recommendations', authenticate, requireRole('admin'), asy
 
     const employeesWithScores = employees
       .map((emp) => mapRecommendation(emp, attendancePercentageMap[String(emp.id)]))
-      .sort((a, b) => b.promotionScore - a.promotionScore);
+      .sort(
+        (a, b) =>
+          b.promotionScore - a.promotionScore ||
+          compareEmployeeCodes(a.employeeCode, b.employeeCode, a.name, b.name)
+      );
 
     res.status(200).json(employeesWithScores);
   } catch (error) {
@@ -207,7 +220,8 @@ router.get('/promotion-recommendations', authenticate, requireRole('admin'), asy
 // GET /api/ai/performance-overview (Admin only)
 router.get('/performance-overview', authenticate, requireRole('admin'), async (req, res) => {
   try {
-    const employees = await query("SELECT * FROM employees WHERE status = 'active' ORDER BY name ASC");
+    const rawEmployees = await query("SELECT * FROM employees WHERE status = 'active'");
+    const employees = sortByEmployeeCode(rawEmployees);
     const attendancePercentageMap = await getMonthlyAttendancePercentages(employees);
     const recommendations = employees.map((emp) =>
       mapRecommendation(emp, attendancePercentageMap[String(emp.id)])
@@ -250,6 +264,7 @@ router.get('/performance-overview', authenticate, requireRole('admin'), async (r
       monthlyTrend,
       employeeOptions: employees.map((emp) => ({
         _id: String(emp.id),
+        employeeCode: emp.employee_code || '',
         name: emp.name,
         department: emp.department,
         role: emp.role,
@@ -302,6 +317,7 @@ router.get('/performance/:employeeId', authenticate, requireRole('admin'), async
 
     res.status(200).json({
       _id: String(employee.id),
+      employeeCode: employee.employee_code || '',
       name: employee.name,
       email: employee.email,
       department: employee.department,
@@ -336,7 +352,8 @@ router.get('/performance/:employeeId', authenticate, requireRole('admin'), async
 // GET /api/ai/work-from-home (Admin only)
 router.get('/work-from-home', authenticate, requireRole('admin'), async (req, res) => {
   try {
-    const employees = await query("SELECT * FROM employees WHERE status = 'active' ORDER BY name ASC");
+    const rawEmployees = await query("SELECT * FROM employees WHERE status = 'active'");
+    const employees = sortByEmployeeCode(rawEmployees);
     const attendancePercentageMap = await getMonthlyAttendancePercentages(employees);
     const wfhEmployees = employees.filter((e) => Boolean(e.work_from_home));
     const officeEmployees = employees.filter((e) => !Boolean(e.work_from_home));
@@ -371,6 +388,7 @@ router.get('/work-from-home', authenticate, requireRole('admin'), async (req, re
       departmentDistribution,
       employees: employees.map((emp) => ({
         _id: String(emp.id),
+        employeeCode: emp.employee_code || '',
         name: emp.name,
         email: emp.email,
         department: emp.department,

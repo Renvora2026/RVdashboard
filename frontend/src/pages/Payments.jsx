@@ -12,6 +12,7 @@ import {
 import Modal from '../components/Modal';
 import { paymentAPI, employeeAPI } from '../services/api';
 import { formatCurrency } from '../utils/formatters';
+import { compareEmployeeCodes, sortByEmployeeCode } from '../utils/sorting';
 
 const PAYMENT_METHODS = ['Bank Transfer', 'UPI', 'Cash', 'Cheque'];
 
@@ -53,7 +54,18 @@ export default function Payments() {
         employees.length ? Promise.resolve({ data: employees }) : employeeAPI.getAll(),
       ]);
 
-      setPayments(payRes.data?.payments || []);
+      const sortedPayments = [...(payRes.data?.payments || [])].sort((a, b) => {
+        if (a.paymentMonth !== b.paymentMonth) {
+          return String(b.paymentMonth || '').localeCompare(String(a.paymentMonth || ''));
+        }
+        return compareEmployeeCodes(
+          a.employeeId?.employeeCode || '',
+          b.employeeId?.employeeCode || '',
+          a.employeeId?.name || '',
+          b.employeeId?.name || ''
+        );
+      });
+      setPayments(sortedPayments);
       setSummary(
         payRes.data?.summary || {
           totalNet: 0,
@@ -63,7 +75,7 @@ export default function Payments() {
           pendingCount: 0,
         }
       );
-      if (!employees.length) setEmployees(empRes.data || []);
+      if (!employees.length) setEmployees(sortByEmployeeCode(empRes.data || []));
       setError(null);
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to load monthly payments');
@@ -248,7 +260,9 @@ export default function Payments() {
                     <td className="px-5 py-4">
                       <div className="text-sm font-semibold text-gray-800">{p.employeeId?.name}</div>
                       <div className="text-xs text-gray-500">
-                        {p.employeeId?.department} · {p.employeeId?.role}
+                        {[p.employeeId?.employeeCode, p.employeeId?.department, p.employeeId?.role]
+                          .filter(Boolean)
+                          .join(' · ')}
                       </div>
                     </td>
                     <td className="px-5 py-4 text-sm text-gray-700 font-medium">{p.paymentMonth}</td>
@@ -452,6 +466,7 @@ function PaymentForm({ payment, employees, defaultMonth, onClose, onSuccess }) {
               <option value="">Select Employee</option>
               {employees.map((emp) => (
                 <option key={emp._id} value={emp._id}>
+                  {emp.employeeCode ? `${emp.employeeCode} · ` : ''}
                   {emp.name} ({emp.department})
                 </option>
               ))}

@@ -2,12 +2,13 @@ import express from 'express';
 import { query } from '../config/db.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
 import { mapLeave } from '../utils/serializers.js';
+import { compareEmployeeCodes } from '../utils/sorting.js';
 
 const router = express.Router();
 
 const SELECT_LEAVES = `
   SELECT l.*,
-         e.name AS emp_name, e.email AS emp_email, e.department AS emp_department,
+         e.employee_code AS emp_code, e.name AS emp_name, e.email AS emp_email, e.department AS emp_department,
          a.name AS approver_name, a.email AS approver_email
   FROM leaves l
   JOIN employees e ON e.id = l.employee_id
@@ -59,6 +60,7 @@ router.get('/', authenticate, async (req, res) => {
 
     const whereClause = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
     const rows = await query(`${SELECT_LEAVES} ${whereClause} ORDER BY l.created_at DESC`, params);
+    rows.sort((a, b) => compareEmployeeCodes(a.emp_code, b.emp_code, a.emp_name, b.emp_name));
     res.status(200).json(rows.map(mapLeave));
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -81,6 +83,7 @@ router.get('/status/pending', authenticate, async (req, res) => {
       `${SELECT_LEAVES} WHERE ${conditions.join(' AND ')} ORDER BY l.created_at DESC`,
       params
     );
+    rows.sort((a, b) => compareEmployeeCodes(a.emp_code, b.emp_code, a.emp_name, b.emp_name));
     res.status(200).json(rows.map(mapLeave));
   } catch (error) {
     res.status(500).json({ message: error.message });

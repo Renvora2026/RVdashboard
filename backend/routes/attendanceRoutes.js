@@ -2,6 +2,7 @@ import express from 'express';
 import { query } from '../config/db.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
 import { mapAttendance } from '../utils/serializers.js';
+import { compareEmployeeCodes } from '../utils/sorting.js';
 
 const router = express.Router();
 
@@ -35,7 +36,7 @@ const normalizeDateStr = (dateInput) => {
 };
 
 const SELECT_ATTENDANCE = `
-  SELECT a.*, e.name AS emp_name, e.email AS emp_email, e.department AS emp_department
+  SELECT a.*, e.employee_code AS emp_code, e.name AS emp_name, e.email AS emp_email, e.department AS emp_department
   FROM attendance a
   JOIN employees e ON e.id = a.employee_id
 `;
@@ -68,6 +69,12 @@ router.get('/', authenticate, async (req, res) => {
       `${SELECT_ATTENDANCE} ${whereClause} ORDER BY a.date DESC, a.created_at DESC`,
       params
     );
+    rows.sort((a, b) => {
+      const dateA = normalizeDateStr(a.date) || '';
+      const dateB = normalizeDateStr(b.date) || '';
+      if (dateA !== dateB) return dateB.localeCompare(dateA);
+      return compareEmployeeCodes(a.emp_code, b.emp_code, a.emp_name, b.emp_name);
+    });
     res.status(200).json(rows.map(mapAttendance));
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -90,6 +97,7 @@ router.get('/date/:date', authenticate, async (req, res) => {
     }
 
     const rows = await query(`${SELECT_ATTENDANCE} WHERE ${conditions.join(' AND ')}`, params);
+    rows.sort((a, b) => compareEmployeeCodes(a.emp_code, b.emp_code, a.emp_name, b.emp_name));
     res.status(200).json(rows.map(mapAttendance));
   } catch (error) {
     res.status(500).json({ message: error.message });

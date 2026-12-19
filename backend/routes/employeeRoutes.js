@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import { getPool, query } from '../config/db.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
 import { mapEmployee } from '../utils/serializers.js';
+import { sortByEmployeeCode } from '../utils/sorting.js';
 import { deleteAvatarFile } from '../utils/avatarStorage.js';
 
 const router = express.Router();
@@ -132,18 +133,20 @@ router.get('/', authenticate, async (req, res) => {
          ORDER BY e.name ASC`
       );
       return res.status(200).json(
-        rows.map((r) => ({
-          _id: String(r.id),
-          employeeCode: r.employee_code || '',
-          avatarUrl: r.avatar_url || '',
-          name: r.name,
-          email: r.email,
-          department: r.department,
-          role: r.role,
-          employmentType: r.employment_type,
-          workFromHome: Boolean(r.work_from_home),
-          status: r.status,
-        }))
+        sortByEmployeeCode(
+          rows.map((r) => ({
+            _id: String(r.id),
+            employeeCode: r.employee_code || '',
+            avatarUrl: r.avatar_url || '',
+            name: r.name,
+            email: r.email,
+            department: r.department,
+            role: r.role,
+            employmentType: r.employment_type,
+            workFromHome: Boolean(r.work_from_home),
+            status: r.status,
+          }))
+        )
       );
     }
 
@@ -152,10 +155,9 @@ router.get('/', authenticate, async (req, res) => {
       `SELECT e.*, u.avatar_url
        FROM employees e
        LEFT JOIN users u ON u.employee_id = e.id AND u.role = 'employee'
-       ${adminWhere}
-       ORDER BY e.created_at DESC`
+       ${adminWhere}`
     );
-    res.status(200).json(rows.map(mapEmployee));
+    res.status(200).json(sortByEmployeeCode(rows.map(mapEmployee)));
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -431,7 +433,7 @@ router.post('/bulk', authenticate, requireRole('admin'), async (req, res) => {
     );
     res.status(201).json({
       importedCount: createdRows.length,
-      employees: createdRows.map(mapEmployee),
+      employees: sortByEmployeeCode(createdRows.map(mapEmployee)),
     });
   } catch (error) {
     if (conn) await conn.rollback();

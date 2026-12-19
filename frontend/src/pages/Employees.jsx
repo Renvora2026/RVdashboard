@@ -17,6 +17,7 @@ const BulkEmployeeImportModal = lazy(() => import('../components/BulkEmployeeImp
 import { employeeAPI, authAPI } from '../services/api';
 import { validateEmployeeForm } from '../utils/validation';
 import { formatCurrency } from '../utils/formatters';
+import { sortByEmployeeCode } from '../utils/sorting';
 
 const getErrorMessage = (error, fallbackMessage) =>
   error.response?.data?.message || error.message || fallbackMessage;
@@ -82,7 +83,7 @@ export default function Employees() {
         employeeAPI.getAll({ status: statusFilter }),
         authAPI.getEmployeeAccessMap().catch(() => ({ data: {} })),
       ]);
-      setEmployees((empRes.data || []).map(normalizeEmployee));
+      setEmployees(sortByEmployeeCode((empRes.data || []).map(normalizeEmployee)));
       setAccessMap(accessRes.data || {});
     } catch (err) {
       setError(getErrorMessage(err, 'Failed to fetch employees'));
@@ -402,7 +403,9 @@ export default function Employees() {
         <EmployeeForm
           onClose={() => setIsAddModalOpen(false)}
           onSuccess={(newEmployee) => {
-            setEmployees((current) => [normalizeEmployee(newEmployee), ...current]);
+            setEmployees((current) =>
+              sortByEmployeeCode([normalizeEmployee(newEmployee), ...current])
+            );
             fetchEmployees();
             setIsAddModalOpen(false);
           }}
@@ -419,7 +422,7 @@ export default function Employees() {
             onSuccess={(result) => {
               const imported = (result?.employees || []).map(normalizeEmployee);
               if (imported.length) {
-                setEmployees((current) => [...imported, ...current]);
+                setEmployees((current) => sortByEmployeeCode([...imported, ...current]));
               }
               fetchEmployees();
               setIsBulkModalOpen(false);
@@ -438,7 +441,9 @@ export default function Employees() {
             onSuccess={(updatedEmployee) => {
               const normalized = normalizeEmployee(updatedEmployee);
               setEmployees((current) =>
-                current.map((emp) => (emp._id === normalized._id ? normalized : emp))
+                sortByEmployeeCode(
+                  current.map((emp) => (emp._id === normalized._id ? normalized : emp))
+                )
               );
               setSelectedEmployee(normalized);
               fetchEmployees();

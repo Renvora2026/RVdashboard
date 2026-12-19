@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { CheckCircle2, Clock, XCircle, AlertCircle, Plus, Trash2 } from 'lucide-react';
 import Modal from '../components/Modal';
 import { leaveAPI, employeeAPI } from '../services/api';
+import { compareEmployeeCodes, sortByEmployeeCode } from '../utils/sorting';
 
 export default function Leaves() {
   const [leaveRequests, setLeaveRequests] = useState([]);
@@ -23,8 +24,17 @@ export default function Leaves() {
           leaveAPI.getAll(),
           employeeAPI.getAll(),
         ]);
-        setLeaveRequests(leaveResponse.data);
-        setEmployees(employeeResponse.data);
+        const sortLeaves = (list) =>
+          [...(list || [])].sort((a, b) =>
+            compareEmployeeCodes(
+              a?.employeeId?.employeeCode || '',
+              b?.employeeId?.employeeCode || '',
+              a?.employeeId?.name || a?.employeeName || '',
+              b?.employeeId?.name || b?.employeeName || ''
+            )
+          );
+        setLeaveRequests(sortLeaves(leaveResponse.data));
+        setEmployees(sortByEmployeeCode(employeeResponse.data || []));
         setError(null);
       } catch (err) {
         setError(err.response?.data?.message || err.message || 'Failed to load leave requests');
@@ -197,7 +207,10 @@ export default function Leaves() {
                 filteredLeaves.map((leave) => (
                   <tr key={leave._id} className="border-b border-gray-200 hover:bg-gray-50">
                     <td className="px-6 py-4 text-sm text-gray-800 font-medium">
-                      {getLeaveEmployeeName(leave)}
+                      <div>{getLeaveEmployeeName(leave)}</div>
+                      {leave?.employeeId?.employeeCode && (
+                        <div className="text-xs text-gray-500">{leave.employeeId.employeeCode}</div>
+                      )}
                     </td>
                     <td className="px-6 py-4 text-sm">
                       <span className="bg-blue-100 text-blue-800 px-3 py-1 rounded-full text-xs font-medium">
@@ -451,6 +464,7 @@ function LeaveRequestForm({ employees, onClose, onSuccess }) {
           <option value="">Select Employee</option>
           {employees.map((emp) => (
             <option key={emp._id} value={emp._id}>
+              {emp.employeeCode ? `${emp.employeeCode} · ` : ''}
               {emp.name}
             </option>
           ))}

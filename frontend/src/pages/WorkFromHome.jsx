@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Home, MapPin, Users, PieChart, Filter, Grid, List } from 'lucide-react';
 import { ResponsiveContainer, PieChart as RechartsPieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from 'recharts';
 import { aiAPI } from '../services/api';
+import { sortByEmployeeCode } from '../utils/sorting';
 
 const WorkFromHome = () => {
   const [employees, setEmployees] = useState([]);
@@ -20,7 +21,7 @@ const WorkFromHome = () => {
       setLoading(true);
       const response = await aiAPI.getWorkFromHome();
       setSummary(response.data);
-      setEmployees(response.data.employees || []);
+      setEmployees(sortByEmployeeCode(response.data.employees || []));
       setError(null);
     } catch (error) {
       setError(error.response?.data?.message || error.message || 'Error fetching work-from-home data');
@@ -330,7 +331,9 @@ const WorkFromHome = () => {
                   <div className="flex items-start justify-between mb-3">
                     <div>
                       <h3 className="text-lg font-bold text-gray-900">{employee.name}</h3>
-                      <p className="text-gray-600 text-sm">{employee.role}</p>
+                      <p className="text-gray-600 text-sm">
+  {[employee.employeeCode, employee.role].filter(Boolean).join(' · ')}
+</p>
                     </div>
                     {employee.workFromHome ? (
                       <Home className="w-6 h-6 text-blue-500 flex-shrink-0" />
@@ -411,7 +414,9 @@ const WorkFromHome = () => {
                         {employee.workFromHome ? 'Remote' : 'Office'}
                       </span>
                     </div>
-                    <p className="text-gray-600 text-sm">{employee.role}</p>
+                    <p className="text-gray-600 text-sm">
+  {[employee.employeeCode, employee.role].filter(Boolean).join(' · ')}
+</p>
                     <p className="text-gray-500 text-xs">{employee.department}</p>
                   </div>
 

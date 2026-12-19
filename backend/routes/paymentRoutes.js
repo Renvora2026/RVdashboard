@@ -1,6 +1,7 @@
 import express from 'express';
 import { query } from '../config/db.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
+import { compareEmployeeCodes } from '../utils/sorting.js';
 
 const router = express.Router();
 
@@ -72,6 +73,12 @@ router.get('/', authenticate, requireRole('admin'), async (req, res) => {
       `${SELECT_PAYMENTS} ${whereClause} ORDER BY mp.payment_month DESC, e.name ASC`,
       params
     );
+    rows.sort((a, b) => {
+      if (a.payment_month !== b.payment_month) {
+        return String(b.payment_month || '').localeCompare(String(a.payment_month || ''));
+      }
+      return compareEmployeeCodes(a.emp_code, b.emp_code, a.emp_name, b.emp_name);
+    });
 
     const payments = rows.map(mapPayment);
     const summary = payments.reduce(
@@ -138,6 +145,7 @@ router.post('/generate', authenticate, requireRole('admin'), async (req, res) =>
       `${SELECT_PAYMENTS} WHERE mp.payment_month = ? ORDER BY e.name ASC`,
       [paymentMonth]
     );
+    rows.sort((a, b) => compareEmployeeCodes(a.emp_code, b.emp_code, a.emp_name, b.emp_name));
     res.status(201).json({
       message: `Generated ${createdCount} payroll record(s) for ${paymentMonth}`,
       createdCount,

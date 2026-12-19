@@ -316,7 +316,9 @@ export default function Tasks() {
                   {person.name}
                 </span>
                 <span className="text-[10px] text-gray-500">
-                  ({person.isAdmin ? 'Admin' : person.department})
+                  ({person.isAdmin
+                    ? 'Admin'
+                    : [person.employeeCode, person.department].filter(Boolean).join(' · ')})
                 </span>
               </button>
             ))}

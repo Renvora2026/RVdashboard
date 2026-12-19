@@ -13,6 +13,7 @@ import {
 import Modal from '../components/Modal';
 import { projectAPI, employeeAPI } from '../services/api';
 import { formatCurrency } from '../utils/formatters';
+import { sortByEmployeeCode } from '../utils/sorting';
 
 const STATUS_OPTIONS = ['Planned', 'In Progress', 'On Hold', 'Completed'];
 
@@ -55,7 +56,7 @@ export default function Projects() {
         setLoading(true);
         const [projRes, empRes] = await Promise.all([projectAPI.getAll(), employeeAPI.getAll()]);
         setProjects(projRes.data || []);
-        setEmployees(empRes.data || []);
+        setEmployees(sortByEmployeeCode(empRes.data || []));
         setError(null);
       } catch (err) {
         setError(err.response?.data?.message || 'Failed to load projects');
@@ -517,6 +518,7 @@ function ProjectForm({ project, employees, onClose, onSuccess }) {
           <option value="">Select Project Lead</option>
           {employees.map((emp) => (
             <option key={emp._id} value={emp._id}>
+              {emp.employeeCode ? `${emp.employeeCode} · ` : ''}
               {emp.name} ({emp.department} · {emp.role})
             </option>
           ))}
@@ -546,7 +548,7 @@ function ProjectForm({ project, employees, onClose, onSuccess }) {
                   />
                   <span className="font-medium text-gray-800">{emp.name}</span>
                   <span className="text-xs text-gray-500">
-                    {emp.department} · {emp.role}
+                    {[emp.employeeCode, emp.department, emp.role].filter(Boolean).join(' · ')}
                   </span>
                 </div>
                 {isLead && (

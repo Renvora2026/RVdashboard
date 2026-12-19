@@ -6,6 +6,7 @@ import express from 'express';
 import multer from 'multer';
 import { getPool, query } from '../config/db.js';
 import { authenticate } from '../middleware/auth.js';
+import { compareEmployeeCodes } from '../utils/sorting.js';
 
 const router = express.Router();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -263,6 +264,12 @@ const loadConversationsForUser = async (userId, onlineMap, onlyConvId = null) =>
       online: (onlineMap.get(String(p.user_id)) || 0) > 0,
     });
   }
+  for (const list of Object.values(membersByConv)) {
+    list.sort((a, b) => {
+      if (a.isAdmin !== b.isAdmin) return a.isAdmin ? -1 : 1;
+      return compareEmployeeCodes(a.employeeCode, b.employeeCode, a.name, b.name);
+    });
+  }
 
   return convRows.map((c) => {
     const members = membersByConv[c.id] || [];
@@ -302,6 +309,11 @@ router.get('/users', authenticate, async (req, res) => {
        ORDER BY u.role ASC, u.name ASC`,
       [req.user.id]
     );
+
+    rows.sort((a, b) => {
+      if (a.role !== b.role) return a.role === 'admin' ? -1 : 1;
+      return compareEmployeeCodes(a.employee_code, b.employee_code, a.name, b.name);
+    });
 
     res.status(200).json(
       rows.map((u) => ({

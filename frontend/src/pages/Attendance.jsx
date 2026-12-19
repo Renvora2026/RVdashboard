@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { XCircle, CheckCircle2, AlertCircle, Plus, Trash2, Edit2 } from 'lucide-react';
 import Modal from '../components/Modal';
 import { attendanceAPI, employeeAPI } from '../services/api';
+import { compareEmployeeCodes, sortByEmployeeCode } from '../utils/sorting';
 
 const getTodayDateString = () =>
   new Intl.DateTimeFormat('en-CA', {
@@ -17,6 +18,21 @@ const getEmployeeName = (record) =>
   record?.employeeId?.name || record?.employeeName || 'Unknown Employee';
 
 const getEmployeeDepartment = (record) => record?.employeeId?.department || '';
+
+const getEmployeeCode = (record) => record?.employeeId?.employeeCode || '';
+
+const sortAttendanceRecords = (records) =>
+  [...records].sort((a, b) => {
+    const dateA = getRecordDateString(a);
+    const dateB = getRecordDateString(b);
+    if (dateA !== dateB) return dateB.localeCompare(dateA);
+    return compareEmployeeCodes(
+      getEmployeeCode(a),
+      getEmployeeCode(b),
+      getEmployeeName(a),
+      getEmployeeName(b)
+    );
+  });
 
 export default function Attendance() {
   const [attendanceRecords, setAttendanceRecords] = useState([]);
@@ -36,8 +52,8 @@ export default function Attendance() {
           employeeAPI.getAll(),
           attendanceAPI.getAll(),
         ]);
-        setEmployees(employeeResponse.data);
-        setAttendanceRecords(attendanceResponse.data);
+        setEmployees(sortByEmployeeCode(employeeResponse.data || []));
+        setAttendanceRecords(sortAttendanceRecords(attendanceResponse.data || []));
       } catch (err) {
         setError(err.response?.data?.message || err.message || 'Failed to fetch attendance records');
       } finally {
@@ -144,6 +160,7 @@ export default function Attendance() {
             <option value="">All Employees</option>
             {employees.map((emp) => (
               <option key={emp._id} value={emp._id}>
+                {emp.employeeCode ? `${emp.employeeCode} · ` : ''}
                 {emp.name}
               </option>
             ))}
@@ -200,8 +217,12 @@ export default function Attendance() {
                     <tr key={record._id} className="border-b border-gray-200 hover:bg-gray-50">
                       <td className="px-6 py-4 text-sm text-gray-800 font-medium">
                         <div>{getEmployeeName(record)}</div>
-                        {getEmployeeDepartment(record) && (
-                          <div className="text-xs text-gray-500">{getEmployeeDepartment(record)}</div>
+                        {(getEmployeeCode(record) || getEmployeeDepartment(record)) && (
+                          <div className="text-xs text-gray-500">
+                            {[getEmployeeCode(record), getEmployeeDepartment(record)]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </div>
                         )}
                       </td>
                       <td className="px-6 py-4 text-sm text-gray-600">
@@ -278,7 +299,7 @@ export default function Attendance() {
           employees={employees}
           onClose={() => setIsAddModalOpen(false)}
           onSuccess={(newRecord) => {
-            setAttendanceRecords((prev) => [newRecord, ...prev]);
+            setAttendanceRecords((prev) => sortAttendanceRecords([newRecord, ...prev]));
             setIsAddModalOpen(false);
           }}
         />
@@ -296,7 +317,9 @@ export default function Attendance() {
             onClose={() => setEditingRecord(null)}
             onSuccess={(updatedRecord) => {
               setAttendanceRecords((prev) =>
-                prev.map((item) => (item._id === updatedRecord._id ? updatedRecord : item))
+                sortAttendanceRecords(
+                  prev.map((item) => (item._id === updatedRecord._id ? updatedRecord : item))
+                )
               );
               setEditingRecord(null);
             }}
@@ -392,6 +415,7 @@ function MarkAttendanceForm({ employees, onClose, onSuccess }) {
           <option value="">Select Employee</option>
           {employees.map((emp) => (
             <option key={emp._id} value={emp._id}>
+              {emp.employeeCode ? `${emp.employeeCode} · ` : ''}
               {emp.name}
             </option>
           ))}

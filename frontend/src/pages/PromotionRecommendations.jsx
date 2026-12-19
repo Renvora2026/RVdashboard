@@ -2,13 +2,14 @@ import React, { useState, useEffect } from 'react';
 import { TrendingUp, Award, CheckCircle, Clock, Zap, Target, AlertCircle } from 'lucide-react';
 import { formatCurrency } from '../utils/formatters';
 import { aiAPI } from '../services/api';
+import { compareEmployeeCodes } from '../utils/sorting';
 
 const PromotionRecommendations = () => {
   const [employees, setEmployees] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [filter, setFilter] = useState('all'); // all, eligible, pending
-  const [sortBy, setSortBy] = useState('score'); // score, name, tenure
+  const [sortBy, setSortBy] = useState('code'); // code, score, name, tenure
 
   useEffect(() => {
     fetchPromotionData();
@@ -38,12 +39,20 @@ const PromotionRecommendations = () => {
     }
 
     // Sort
-    if (sortBy === 'name') {
+    if (sortBy === 'code') {
+      filtered.sort((a, b) =>
+        compareEmployeeCodes(a.employeeCode, b.employeeCode, a.name, b.name)
+      );
+    } else if (sortBy === 'name') {
       filtered.sort((a, b) => a.name.localeCompare(b.name));
     } else if (sortBy === 'tenure') {
       filtered.sort((a, b) => Number(b.yearsOfService) - Number(a.yearsOfService));
     } else {
-      filtered.sort((a, b) => b.promotionScore - a.promotionScore);
+      filtered.sort(
+        (a, b) =>
+          b.promotionScore - a.promotionScore ||
+          compareEmployeeCodes(a.employeeCode, b.employeeCode, a.name, b.name)
+      );
     }
 
     return filtered;
@@ -167,6 +176,7 @@ const PromotionRecommendations = () => {
                 onChange={(e) => setSortBy(e.target.value)}
                 className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
               >
+                <option value="code">Employee / Intern ID (Low to High)</option>
                 <option value="score">Promotion Score (High to Low)</option>
                 <option value="name">Name (A-Z)</option>
                 <option value="tenure">Tenure (High to Low)</option>
@@ -198,7 +208,9 @@ const PromotionRecommendations = () => {
                       </span>
                     )}
                   </div>
-                  <p className="text-gray-700 font-medium">{employee.role}</p>
+                  <p className="text-gray-700 font-medium">
+                    {[employee.employeeCode, employee.role].filter(Boolean).join(' · ')}
+                  </p>
                   <p className="text-gray-600 text-sm">{employee.department}</p>
                 </div>
 

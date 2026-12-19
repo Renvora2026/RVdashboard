@@ -1,6 +1,7 @@
 import express from 'express';
 import { getPool, query } from '../config/db.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
+import { compareEmployeeCodes } from '../utils/sorting.js';
 
 const router = express.Router();
 
@@ -76,6 +77,12 @@ const loadProjectsWithMembers = async (projectId = null, employeeId = null) => {
       role: m.role,
       roleInProject: m.role_in_project,
       isLead: Boolean(m.is_lead),
+    });
+  }
+  for (const list of Object.values(membersByProject)) {
+    list.sort((a, b) => {
+      if (a.isLead !== b.isLead) return a.isLead ? -1 : 1;
+      return compareEmployeeCodes(a.employeeCode, b.employeeCode, a.name, b.name);
     });
   }
 

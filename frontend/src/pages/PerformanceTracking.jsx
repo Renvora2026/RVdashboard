@@ -4,6 +4,7 @@ import { Activity, TrendingUp, Users, Award, Target, Edit2 } from 'lucide-react'
 import Modal from '../components/Modal';
 import { employeeAPI, aiAPI } from '../services/api';
 import { formatCurrency } from '../utils/formatters';
+import { sortByEmployeeCode } from '../utils/sorting';
 
 const PerformanceTracking = () => {
   const [selectedEmployeeId, setSelectedEmployeeId] = useState('');
@@ -31,12 +32,16 @@ const PerformanceTracking = () => {
         ]);
 
         const overview = overviewResponse.data;
-        const options = overview.employeeOptions || employeesResponse.data.map((emp) => ({
-          _id: emp._id,
-          name: emp.name,
-          department: emp.department,
-          role: emp.role,
-        }));
+        const options = sortByEmployeeCode(
+          overview.employeeOptions ||
+            employeesResponse.data.map((emp) => ({
+              _id: emp._id,
+              employeeCode: emp.employeeCode || '',
+              name: emp.name,
+              department: emp.department,
+              role: emp.role,
+            }))
+        );
 
         setPerformanceOverview(overview);
         setEmployeeOptions(options);
@@ -266,6 +271,7 @@ const PerformanceTracking = () => {
                 >
                   {employeeOptions.map((emp) => (
                     <option key={emp._id} value={emp._id}>
+                      {emp.employeeCode ? `${emp.employeeCode} · ` : ''}
                       {emp.name} - {emp.role}
                     </option>
                   ))}

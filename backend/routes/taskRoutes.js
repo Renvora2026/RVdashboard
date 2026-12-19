@@ -2,6 +2,7 @@ import express from 'express';
 import { query } from '../config/db.js';
 import { authenticate } from '../middleware/auth.js';
 import { mapTask } from '../utils/serializers.js';
+import { compareEmployeeCodes, sortByEmployeeCode } from '../utils/sorting.js';
 
 const router = express.Router();
 
@@ -114,6 +115,12 @@ router.get('/meta', authenticate, async (req, res) => {
         isLead: Boolean(m.is_lead),
       });
     }
+    for (const list of Object.values(membersByProject)) {
+      list.sort((a, b) => {
+        if (a.isLead !== b.isLead) return a.isLead ? -1 : 1;
+        return compareEmployeeCodes(a.employeeCode, b.employeeCode, a.name, b.name);
+      });
+    }
 
     const projects = projectRows.map((p) => ({
       _id: String(p.id),
@@ -122,18 +129,20 @@ router.get('/meta', authenticate, async (req, res) => {
       teamMembers: membersByProject[p.id] || [],
     }));
 
-    const assignees = empRows.map((e) => ({
-      assigneeKey: `emp:${e.id}`,
-      userId: e.user_id ? String(e.user_id) : null,
-      employeeId: String(e.id),
-      employeeCode: e.employee_code || '',
-      avatarUrl: e.avatar_url || '',
-      name: e.name,
-      email: e.email,
-      department: e.department,
-      role: e.role,
-      isAdmin: false,
-    }));
+    const assignees = sortByEmployeeCode(
+      empRows.map((e) => ({
+        assigneeKey: `emp:${e.id}`,
+        userId: e.user_id ? String(e.user_id) : null,
+        employeeId: String(e.id),
+        employeeCode: e.employee_code || '',
+        avatarUrl: e.avatar_url || '',
+        name: e.name,
+        email: e.email,
+        department: e.department,
+        role: e.role,
+        isAdmin: false,
+      }))
+    );
 
     res.status(200).json({ projects, assignees });
   } catch (error) {

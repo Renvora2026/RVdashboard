@@ -38,6 +38,7 @@ export const mapAttendance = (row) => ({
   employeeId: row.emp_name
     ? {
         _id: String(row.employee_id),
+        employeeCode: row.emp_code || '',
         name: row.emp_name,
         email: row.emp_email,
         department: row.emp_department,
@@ -59,6 +60,7 @@ export const mapLeave = (row) => ({
   employeeId: row.emp_name
     ? {
         _id: String(row.employee_id),
+        employeeCode: row.emp_code || '',
         name: row.emp_name,
         email: row.emp_email,
         department: row.emp_department,

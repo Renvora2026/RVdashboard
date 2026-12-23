@@ -2,6 +2,7 @@ import express from 'express';
 import { getPool, query } from '../config/db.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
 import { compareEmployeeCodes } from '../utils/sorting.js';
+import { notifyEmployee } from '../utils/notifications.js';
 
 const router = express.Router();
 
@@ -286,6 +287,25 @@ router.post('/', authenticate, requireRole('admin'), async (req, res) => {
     await conn.commit();
 
     const [created] = await loadProjectsWithMembers(projectId);
+    const io = req.app.get('io');
+    if (created?.teamMembers?.length) {
+      await Promise.all(
+        created.teamMembers.map((m) =>
+          notifyEmployee({
+            employeeId: m.employeeId,
+            dedupeKey: `project-assigned-${projectId}-${m.employeeId}`,
+            title: m.isLead ? `Project Lead: ${created.name}` : `Added to Project: ${created.name}`,
+            message: m.isLead
+              ? `You were assigned as Project Lead for ${created.name}.`
+              : `You were added to the project team for ${created.name}.`,
+            type: 'Project',
+            link: '/my-projects',
+            excludeUserId: req.user.id,
+            io,
+          })
+        )
+      );
+    }
     res.status(201).json(created);
   } catch (error) {
     await conn.rollback();

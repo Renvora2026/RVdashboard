@@ -8,6 +8,7 @@ import {
   Clock,
   AlertCircle,
   Sparkles,
+  Eye,
 } from 'lucide-react';
 import Modal from '../components/Modal';
 import { paymentAPI, employeeAPI } from '../services/api';
@@ -41,6 +42,7 @@ export default function Payments() {
   const [error, setError] = useState(null);
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [editingPayment, setEditingPayment] = useState(null);
+  const [viewingPayment, setViewingPayment] = useState(null);
 
   const fetchPayments = async (monthVal = selectedMonth, statusVal = statusFilter) => {
     try {
@@ -310,6 +312,14 @@ export default function Payments() {
                           </button>
                         )}
                         <button
+                          type="button"
+                          onClick={() => setViewingPayment(p)}
+                          className="p-2 text-gray-600 hover:text-renvora-blue hover:bg-blue-50 rounded-lg transition-colors"
+                          title="View payment details"
+                        >
+                          <Eye size={16} />
+                        </button>
+                        <button
                           onClick={() => setEditingPayment(p)}
                           className="p-2 text-renvora-blue hover:bg-blue-50 rounded-lg transition-colors"
                           title="Edit payment"
@@ -338,6 +348,129 @@ export default function Payments() {
           </table>
         </div>
       </div>
+
+      {/* View Payment Details Modal */}
+      <Modal
+        isOpen={Boolean(viewingPayment)}
+        onClose={() => setViewingPayment(null)}
+        title="Payment Details"
+      >
+        {viewingPayment && (
+          <div className="space-y-4 text-sm">
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-gray-200">
+              <div>
+                <h3 className="text-lg font-bold text-gray-800">
+                  {viewingPayment.employeeId?.name || '—'}
+                </h3>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  {[
+                    viewingPayment.employeeId?.employeeCode,
+                    viewingPayment.employeeId?.department,
+                    viewingPayment.employeeId?.role,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
+              </div>
+              <span
+                className={`px-3 py-1 rounded-full text-xs font-semibold ${
+                  viewingPayment.status === 'Paid'
+                    ? 'bg-green-100 text-green-800'
+                    : 'bg-yellow-100 text-yellow-800'
+                }`}
+              >
+                {viewingPayment.status}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 bg-gray-50 p-4 rounded-lg">
+              <div>
+                <p className="text-xs text-gray-500">Month</p>
+                <p className="font-semibold text-gray-800 mt-0.5">{viewingPayment.paymentMonth}</p>
+              </div>
+              <div>
+                <p className="text-xs text-gray-500">Payment Method</p>
+                <p className="font-semibold text-gray-800 mt-0.5">{viewingPayment.paymentMethod}</p>
+              </div>
+              <div>
+                <p className="text-xs text-gray-500">Base Salary</p>
+                <p className="font-semibold text-gray-800 mt-0.5">
+                  {formatCurrency(viewingPayment.baseSalary)}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-gray-500">Bonus</p>
+                <p className="font-semibold text-green-600 mt-0.5">
+                  +{formatCurrency(viewingPayment.bonus)}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-gray-500">Deductions</p>
+                <p className="font-semibold text-red-600 mt-0.5">
+                  -{formatCurrency(viewingPayment.deductions)}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-gray-500">Net Payable</p>
+                <p className="text-base font-bold text-renvora-blue mt-0.5">
+                  {formatCurrency(viewingPayment.netAmount)}
+                </p>
+              </div>
+              {viewingPayment.paymentDate && (
+                <div>
+                  <p className="text-xs text-gray-500">Payment Date</p>
+                  <p className="font-semibold text-gray-800 mt-0.5">
+                    {new Date(viewingPayment.paymentDate).toLocaleDateString('en-IN', {
+                      timeZone: 'UTC',
+                    })}
+                  </p>
+                </div>
+              )}
+              {viewingPayment.transactionRef && (
+                <div>
+                  <p className="text-xs text-gray-500">Transaction Ref</p>
+                  <p className="font-semibold text-gray-800 mt-0.5 break-all">
+                    {viewingPayment.transactionRef}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {viewingPayment.notes && (
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-1">
+                  Notes
+                </p>
+                <p className="p-3 bg-gray-50 rounded-lg text-gray-700 whitespace-pre-wrap">
+                  {viewingPayment.notes}
+                </p>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
+              <button
+                type="button"
+                onClick={() => {
+                  const target = viewingPayment;
+                  setViewingPayment(null);
+                  setEditingPayment(target);
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-renvora-blue hover:bg-renvora-deep text-white font-medium rounded-lg"
+              >
+                <Edit2 size={15} />
+                Edit Payment
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewingPayment(null)}
+                className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium rounded-lg"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       {/* Add Payment Modal */}
       <Modal isOpen={isAddOpen} onClose={() => setIsAddOpen(false)} title="Add Monthly Payment">

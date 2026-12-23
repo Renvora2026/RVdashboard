@@ -3,6 +3,7 @@ import { query } from '../config/db.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
 import { mapAttendance } from '../utils/serializers.js';
 import { compareEmployeeCodes } from '../utils/sorting.js';
+import { notifyEmployee } from '../utils/notifications.js';
 
 const router = express.Router();
 
@@ -229,6 +230,16 @@ router.post('/', authenticate, requireRole('admin'), async (req, res) => {
     );
 
     const rows = await query(`${SELECT_ATTENDANCE} WHERE a.id = ? LIMIT 1`, [result.insertId]);
+    await notifyEmployee({
+      employeeId,
+      dedupeKey: `attendance-marked-${employeeId}-${normalizedDate}`,
+      title: `Attendance Marked: ${status}`,
+      message: `Your attendance for ${normalizedDate} was marked as ${status} (${workMode || (empRows[0].work_from_home ? 'WFH' : 'Office')}).`,
+      type: 'Attendance',
+      link: '/my-attendance',
+      excludeUserId: req.user.id,
+      io: req.app.get('io'),
+    });
     res.status(201).json(mapAttendance(rows[0]));
   } catch (error) {
     if (error.code === 'ER_DUP_ENTRY') {

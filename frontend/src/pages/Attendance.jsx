@@ -1,8 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { XCircle, CheckCircle2, AlertCircle, Plus, Trash2, Edit2 } from 'lucide-react';
+import { XCircle, CheckCircle2, AlertCircle, Plus, Trash2, Edit2, Eye, Download } from 'lucide-react';
 import Modal from '../components/Modal';
 import { attendanceAPI, employeeAPI } from '../services/api';
 import { compareEmployeeCodes, sortByEmployeeCode } from '../utils/sorting';
+import {
+  getCurrentMonthString,
+  exportAllMonthlyAttendance,
+  exportMemberMonthlyAttendance,
+} from '../utils/attendanceExport';
 
 const getTodayDateString = () =>
   new Intl.DateTimeFormat('en-CA', {
@@ -41,6 +46,10 @@ export default function Attendance() {
   const [error, setError] = useState(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingRecord, setEditingRecord] = useState(null);
+  const [viewingRecord, setViewingRecord] = useState(null);
+  const [isExportOpen, setIsExportOpen] = useState(false);
+  const [exportMonth, setExportMonth] = useState(getCurrentMonthString());
+  const [exportEmployeeId, setExportEmployeeId] = useState('');
   const [dateFilter, setDateFilter] = useState(getTodayDateString());
   const [employeeFilter, setEmployeeFilter] = useState('');
 
@@ -101,18 +110,28 @@ export default function Attendance() {
 
   return (
     <div className="p-4 sm:p-6 md:p-8">
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold text-gray-800">Attendance Management</h1>
-          <p className="text-gray-600 mt-2">Mark and manage employee attendance</p>
+          <p className="text-gray-600 mt-2">Mark, view, and download monthly employee attendance</p>
         </div>
-        <button
-          onClick={() => setIsAddModalOpen(true)}
-          className="flex items-center gap-2 bg-renvora-blue hover:bg-renvora-deep text-white font-medium py-2 px-4 rounded-lg transition-colors shadow-sm"
-        >
-          <Plus size={20} />
-          Mark Attendance
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setIsExportOpen(true)}
+            className="flex items-center gap-2 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 font-medium py-2 px-4 rounded-lg transition-colors shadow-sm"
+          >
+            <Download size={18} />
+            Download Monthly
+          </button>
+          <button
+            onClick={() => setIsAddModalOpen(true)}
+            className="flex items-center gap-2 bg-renvora-blue hover:bg-renvora-deep text-white font-medium py-2 px-4 rounded-lg transition-colors shadow-sm"
+          >
+            <Plus size={20} />
+            Mark Attendance
+          </button>
+        </div>
       </div>
 
       {/* Stats Cards */}
@@ -257,7 +276,15 @@ export default function Attendance() {
                         {record.remarks || <span className="text-gray-400">—</span>}
                       </td>
                       <td className="px-6 py-4 text-center">
-                        <div className="flex items-center justify-center gap-2">
+                        <div className="flex items-center justify-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setViewingRecord(record)}
+                            className="p-2 text-gray-600 hover:text-renvora-blue hover:bg-blue-50 rounded-lg transition-colors"
+                            title="View attendance details"
+                          >
+                            <Eye size={18} />
+                          </button>
                           <button
                             onClick={() => setEditingRecord(record)}
                             className="p-2 text-renvora-blue hover:bg-blue-50 rounded-lg transition-colors"
@@ -325,6 +352,201 @@ export default function Attendance() {
             }}
           />
         )}
+      </Modal>
+
+      {/* View Attendance Modal */}
+      <Modal
+        isOpen={Boolean(viewingRecord)}
+        onClose={() => setViewingRecord(null)}
+        title="Attendance Details"
+      >
+        {viewingRecord && (
+          <div className="space-y-4 text-sm">
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-gray-200">
+              <div>
+                <h3 className="text-lg font-bold text-gray-800">{getEmployeeName(viewingRecord)}</h3>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  {[getEmployeeCode(viewingRecord), getEmployeeDepartment(viewingRecord)]
+                    .filter(Boolean)
+                    .join(' · ') || '—'}
+                </p>
+              </div>
+              <span
+                className={`px-3 py-1 rounded-full text-xs font-semibold ${
+                  viewingRecord.status === 'Present'
+                    ? 'bg-green-100 text-green-800'
+                    : viewingRecord.status === 'Absent'
+                    ? 'bg-red-100 text-red-800'
+                    : viewingRecord.status === 'Half-Day'
+                    ? 'bg-blue-100 text-blue-800'
+                    : 'bg-yellow-100 text-yellow-800'
+                }`}
+              >
+                {viewingRecord.status}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 bg-gray-50 p-4 rounded-lg">
+              <div>
+                <p className="text-xs text-gray-500">Date</p>
+                <p className="font-semibold text-gray-800 mt-0.5">
+                  {getRecordDateString(viewingRecord) || '—'}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-gray-500">Work Mode</p>
+                <p className="font-semibold text-gray-800 mt-0.5">
+                  {viewingRecord.workMode || 'Office'}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-gray-500">Check In (IST)</p>
+                <p className="font-semibold text-gray-800 mt-0.5">
+                  {viewingRecord.checkInTime || '—'}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-gray-500">Check Out (IST)</p>
+                <p className="font-semibold text-gray-800 mt-0.5">
+                  {viewingRecord.checkOutTime || '—'}
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-1">
+                Remarks
+              </p>
+              <p className="p-3 bg-gray-50 rounded-lg text-gray-700 whitespace-pre-wrap">
+                {viewingRecord.remarks || 'No remarks'}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap justify-between gap-2 pt-2 border-t border-gray-100">
+              <button
+                type="button"
+                onClick={() => {
+                  const empObj =
+                    typeof viewingRecord.employeeId === 'object'
+                      ? viewingRecord.employeeId
+                      : employees.find((e) => e._id === String(viewingRecord.employeeId));
+                  const month = getRecordDateString(viewingRecord).slice(0, 7) || getCurrentMonthString();
+                  if (empObj) {
+                    exportMemberMonthlyAttendance({
+                      employee: empObj,
+                      records: attendanceRecords,
+                      month,
+                    });
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-renvora-blue bg-blue-50 hover:bg-blue-100 rounded-lg"
+              >
+                <Download size={14} />
+                Download Month Excel
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewingRecord(null)}
+                className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium rounded-lg"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Download Monthly Attendance Modal */}
+      <Modal
+        isOpen={isExportOpen}
+        onClose={() => setIsExportOpen(false)}
+        title="Download Monthly Attendance"
+      >
+        <div className="space-y-5 text-sm">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">
+              Select Month
+            </label>
+            <input
+              type="month"
+              value={exportMonth}
+              onChange={(e) => setExportMonth(e.target.value)}
+              className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-renvora-blue"
+            />
+          </div>
+
+          <div className="p-4 bg-blue-50 border border-blue-100 rounded-lg space-y-2">
+            <h4 className="font-semibold text-gray-800">All Members Together</h4>
+            <p className="text-xs text-gray-600">
+              Downloads a 3-sheet Excel workbook (Monthly Summary, Daily Grid, and All Records) sorted by Employee / Intern ID.
+            </p>
+            <button
+              type="button"
+              disabled={!exportMonth}
+              onClick={() =>
+                exportAllMonthlyAttendance({
+                  employees,
+                  records: attendanceRecords,
+                  month: exportMonth,
+                })
+              }
+              className="inline-flex items-center gap-2 px-4 py-2 bg-renvora-blue hover:bg-renvora-deep disabled:opacity-50 text-white font-medium rounded-lg transition-colors"
+            >
+              <Download size={16} />
+              Download All Members (.xlsx)
+            </button>
+          </div>
+
+          <div className="p-4 bg-gray-50 border border-gray-200 rounded-lg space-y-3">
+            <div>
+              <h4 className="font-semibold text-gray-800">Individual Member</h4>
+              <p className="text-xs text-gray-600 mt-0.5">
+                Downloads a day-by-day monthly sheet for a single employee or intern.
+              </p>
+            </div>
+            <select
+              value={exportEmployeeId}
+              onChange={(e) => setExportEmployeeId(e.target.value)}
+              className="w-full px-4 py-2 border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-renvora-blue"
+            >
+              <option value="">Select Employee / Intern</option>
+              {employees.map((emp) => (
+                <option key={emp._id} value={emp._id}>
+                  {emp.employeeCode ? `${emp.employeeCode} · ` : ''}
+                  {emp.name} ({emp.department})
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              disabled={!exportMonth || !exportEmployeeId}
+              onClick={() => {
+                const emp = employees.find((e) => e._id === exportEmployeeId);
+                if (emp) {
+                  exportMemberMonthlyAttendance({
+                    employee: emp,
+                    records: attendanceRecords,
+                    month: exportMonth,
+                  });
+                }
+              }}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-slate-800 hover:bg-slate-900 disabled:opacity-50 text-white font-medium rounded-lg transition-colors"
+            >
+              <Download size={16} />
+              Download Selected Member (.xlsx)
+            </button>
+          </div>
+
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() => setIsExportOpen(false)}
+              className="px-4 py-2 border border-gray-300 rounded-lg text-gray-700 font-medium hover:bg-gray-50"
+            >
+              Close
+            </button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

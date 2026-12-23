@@ -155,6 +155,15 @@ export const chatAPI = {
   createGroup: (data) => apiClient.post('/chat/conversations/group', data),
   updateGroupMembers: (conversationId, data) =>
     apiClient.put(`/chat/conversations/${conversationId}/members`, data),
+  addGroupMembers: (conversationId, memberUserIds) =>
+    apiClient.post(`/chat/conversations/${conversationId}/members`, { memberUserIds }),
+  removeGroupMember: (conversationId, userId) =>
+    apiClient.delete(`/chat/conversations/${conversationId}/members/${userId}`),
+  setGroupMemberAdmin: (conversationId, userId, isAdmin) =>
+    apiClient.patch(`/chat/conversations/${conversationId}/members/${userId}/admin`, { isAdmin }),
+  exitGroup: (conversationId) => apiClient.post(`/chat/conversations/${conversationId}/exit`),
+  getConversationMedia: (conversationId) =>
+    apiClient.get(`/chat/conversations/${conversationId}/media`),
   getMessages: (conversationId) => apiClient.get(`/chat/conversations/${conversationId}/messages`),
   sendMessage: (conversationId, body, file = null) => {
     if (file) {
@@ -172,6 +181,8 @@ export const chatAPI = {
   fetchImagePreview: (messageId) =>
     apiClient.get(`/chat/files/${messageId}/download?inline=1`, { responseType: 'blob' }),
   getMessageInfo: (messageId) => apiClient.get(`/chat/messages/${messageId}/info`),
+  editMessage: (messageId, body) => apiClient.patch(`/chat/messages/${messageId}`, { body }),
+  deleteMessage: (messageId) => apiClient.delete(`/chat/messages/${messageId}`),
   markRead: (conversationId) => apiClient.patch(`/chat/conversations/${conversationId}/read`),
   getUnreadCount: () => apiClient.get('/chat/unread-count'),
 };
@@ -197,7 +208,10 @@ export const settingsAPI = {
 
 // ========== NOTIFICATIONS API CALLS ==========
 export const notificationAPI = {
-  getAll: () => apiClient.get('/notifications'),
+  getAll: (params) => apiClient.get('/notifications', { params }),
+  markRead: (id) => apiClient.patch(`/notifications/${id}/read`),
+  markAllRead: () => apiClient.patch('/notifications/read-all'),
+  delete: (id) => apiClient.delete(`/notifications/${id}`),
 };
 
 export default apiClient;

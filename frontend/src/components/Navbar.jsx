@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Bell, LogOut, Settings, MessageSquare, Camera, Menu } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { Bell, LogOut, Settings, MessageSquare, Camera, Menu, CheckCheck, Trash2 } from 'lucide-react';
 import { io } from 'socket.io-client';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
@@ -14,6 +14,18 @@ export default function Navbar({ onOpenMobileMenu }) {
   const [showNotifications, setShowNotifications] = useState(false);
   const [unreadChatCount, setUnreadChatCount] = useState(0);
   const [isAvatarModalOpen, setIsAvatarModalOpen] = useState(false);
+  const notifRef = useRef(null);
+
+  const unreadNotifCount = notifications.filter((n) => !n.read).length;
+
+  const fetchNotifications = async () => {
+    try {
+      const response = await notificationAPI.getAll();
+      setNotifications(Array.isArray(response.data) ? response.data : []);
+    } catch (error) {
+      setNotifications([]);
+    }
+  };
 
   const fetchUnreadCount = async () => {
     try {
@@ -25,15 +37,6 @@ export default function Navbar({ onOpenMobileMenu }) {
   };
 
   useEffect(() => {
-    const fetchNotifications = async () => {
-      try {
-        const response = await notificationAPI.getAll();
-        setNotifications(response.data);
-      } catch (error) {
-        setNotifications([]);
-      }
-    };
-
     fetchNotifications();
     fetchUnreadCount();
 
@@ -47,6 +50,13 @@ export default function Navbar({ onOpenMobileMenu }) {
       socket.on('chat:message', () => {
         fetchUnreadCount();
       });
+      socket.on('notification:new', (notif) => {
+        if (!notif?._id) return;
+        setNotifications((prev) => {
+          if (prev.some((item) => item._id === notif._id)) return prev;
+          return [notif, ...prev].slice(0, 100);
+        });
+      });
     }
 
     return () => {
@@ -55,13 +65,64 @@ export default function Navbar({ onOpenMobileMenu }) {
     };
   }, []);
 
+  useEffect(() => {
+    if (!showNotifications) return;
+    const handleClickOutside = (event) => {
+      if (notifRef.current && !notifRef.current.contains(event.target)) {
+        setShowNotifications(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [showNotifications]);
+
   const handleLogout = () => {
     logout();
     navigate('/login');
   };
 
   const handleNotificationToggle = () => {
-    setShowNotifications((prev) => !prev);
+    setShowNotifications((prev) => {
+      const next = !prev;
+      if (next) fetchNotifications();
+      return next;
+    });
+  };
+
+  const handleNotificationClick = async (notification) => {
+    if (!notification.read) {
+      setNotifications((prev) =>
+        prev.map((item) => (item._id === notification._id ? { ...item, read: true } : item))
+      );
+      try {
+        await notificationAPI.markRead(notification._id);
+      } catch (err) {
+        fetchNotifications();
+      }
+    }
+    if (notification.link) {
+      setShowNotifications(false);
+      navigate(notification.link);
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    setNotifications((prev) => prev.map((item) => ({ ...item, read: true })));
+    try {
+      await notificationAPI.markAllRead();
+    } catch (err) {
+      fetchNotifications();
+    }
+  };
+
+  const handleDeleteNotification = async (event, notificationId) => {
+    event.stopPropagation();
+    setNotifications((prev) => prev.filter((item) => item._id !== notificationId));
+    try {
+      await notificationAPI.delete(notificationId);
+    } catch (err) {
+      fetchNotifications();
+    }
   };
 
   const handleSettingsClick = () => {
@@ -116,38 +177,93 @@ export default function Navbar({ onOpenMobileMenu }) {
         </button>
 
         {/* Notifications */}
-        <div className="relative">
+        <div className="relative" ref={notifRef}>
           <button
             type="button"
             onClick={handleNotificationToggle}
             className="relative p-2 hover:bg-gray-100 dark:hover:bg-slate-800 rounded-lg transition-colors"
+            title="Notifications"
           >
             <Bell size={20} className="text-gray-600 dark:text-slate-300" />
-            {notifications.some((notification) => !notification.read) && (
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-renvora-blue rounded-full ring-2 ring-white"></span>
+            {unreadNotifCount > 0 && (
+              <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 bg-renvora-blue text-white text-[10px] font-bold rounded-full flex items-center justify-center">
+                {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
+              </span>
             )}
           </button>
 
           {showNotifications && (
-            <div className="absolute -right-14 sm:right-0 mt-2 w-[calc(100vw-2rem)] max-w-xs sm:w-80 bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 rounded-lg shadow-lg overflow-hidden z-50">
-              <div className="px-4 py-3 bg-renvora-surface dark:bg-slate-800 text-sm font-semibold text-gray-700 dark:text-slate-100 border-b border-gray-200 dark:border-slate-700">
-                Notifications
+            <div className="absolute -right-14 sm:right-0 mt-2 w-[calc(100vw-2rem)] max-w-xs sm:w-96 bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 rounded-lg shadow-lg overflow-hidden z-50">
+              <div className="px-4 py-3 bg-renvora-surface dark:bg-slate-800 text-sm font-semibold text-gray-700 dark:text-slate-100 border-b border-gray-200 dark:border-slate-700 flex items-center justify-between gap-2">
+                <span>
+                  Notifications
+                  {unreadNotifCount > 0 && (
+                    <span className="ml-2 text-xs font-medium text-renvora-blue">
+                      ({unreadNotifCount} unread)
+                    </span>
+                  )}
+                </span>
+                {unreadNotifCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleMarkAllRead}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-renvora-blue hover:text-renvora-deep transition-colors"
+                  >
+                    <CheckCheck size={14} />
+                    Mark all read
+                  </button>
+                )}
               </div>
               {notifications.length > 0 ? (
                 <div className="max-h-80 overflow-y-auto">
                   {notifications.map((notification) => (
                     <div
                       key={notification._id}
-                      className="px-4 py-3 border-b border-gray-100 dark:border-slate-800 last:border-b-0 hover:bg-gray-50 dark:hover:bg-slate-800"
+                      onClick={() => handleNotificationClick(notification)}
+                      className={`group px-4 py-3 border-b border-gray-100 dark:border-slate-800 last:border-b-0 transition-colors ${
+                        notification.link || !notification.read ? 'cursor-pointer' : ''
+                      } ${
+                        notification.read
+                          ? 'bg-white dark:bg-slate-900 hover:bg-gray-50 dark:hover:bg-slate-800/70'
+                          : 'bg-blue-50/60 dark:bg-slate-800/80 hover:bg-blue-50 dark:hover:bg-slate-800'
+                      }`}
                     >
-                      <p className="text-sm font-semibold text-gray-800 dark:text-slate-100">{notification.title}</p>
-                      <p className="text-xs text-gray-500 dark:text-slate-400 mt-1">{notification.message}</p>
-                      <p className="text-xs text-gray-400 mt-2">{notification.time}</p>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-start gap-2 min-w-0">
+                          {!notification.read && (
+                            <span className="mt-1.5 w-2 h-2 rounded-full bg-renvora-blue shrink-0" />
+                          )}
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-gray-800 dark:text-slate-100 truncate">
+                              {notification.title}
+                            </p>
+                            <p className="text-xs text-gray-600 dark:text-slate-400 mt-0.5 break-words">
+                              {notification.message}
+                            </p>
+                            <p className="text-[11px] text-gray-400 mt-1.5 flex items-center gap-2">
+                              <span>{notification.time}</span>
+                              {notification.type && (
+                                <span className="px-1.5 py-0.5 rounded bg-gray-100 dark:bg-slate-800 text-gray-500 dark:text-slate-400 text-[10px] font-medium">
+                                  {notification.type}
+                                </span>
+                              )}
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={(e) => handleDeleteNotification(e, notification._id)}
+                          className="p-1 text-gray-400 hover:text-red-500 rounded transition-colors opacity-70 sm:opacity-0 sm:group-hover:opacity-100 shrink-0"
+                          title="Delete notification"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
               ) : (
-                <div className="px-4 py-6 text-center text-sm text-gray-500">No new notifications</div>
+                <div className="px-4 py-6 text-center text-sm text-gray-500">No notifications yet</div>
               )}
             </div>
           )}

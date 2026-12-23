@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Clock, LogIn, LogOut, CheckCircle2, XCircle, AlertCircle, Home, Building2 } from 'lucide-react';
+import { Clock, LogIn, LogOut, CheckCircle2, XCircle, AlertCircle, Home, Building2, Eye, Download } from 'lucide-react';
+import Modal from '../components/Modal';
 import { attendanceAPI } from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import { getCurrentMonthString, exportMemberMonthlyAttendance } from '../utils/attendanceExport';
 
 const INDIA_TIMEZONE = 'Asia/Kolkata';
 
@@ -43,6 +45,8 @@ export default function MyAttendance() {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
+  const [viewingRecord, setViewingRecord] = useState(null);
+  const [exportMonth, setExportMonth] = useState(getCurrentMonthString());
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -237,12 +241,13 @@ export default function MyAttendance() {
                 <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700">Check In (IST)</th>
                 <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700">Check Out (IST)</th>
                 <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700">Remarks</th>
+                <th className="px-6 py-3 text-center text-sm font-semibold text-gray-700">Actions</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan="6" className="px-6 py-8 text-center text-gray-500">
+                  <td colSpan="7" className="px-6 py-8 text-center text-gray-500">
                     Loading...
                   </td>
                 </tr>
@@ -275,11 +280,21 @@ export default function MyAttendance() {
                       {rec.checkOutTime || '—'}
                     </td>
                     <td className="px-6 py-4 text-sm text-gray-600">{rec.remarks || '—'}</td>
+                    <td className="px-6 py-4 text-center">
+                      <button
+                        type="button"
+                        onClick={() => setViewingRecord(rec)}
+                        className="p-2 text-gray-600 hover:text-renvora-blue hover:bg-blue-50 rounded-lg transition-colors"
+                        title="View attendance details"
+                      >
+                        <Eye size={18} />
+                      </button>
+                    </td>
                   </tr>
                 ))
               ) : (
                 <tr>
-                  <td colSpan="6" className="px-6 py-8 text-center text-gray-500">
+                  <td colSpan="7" className="px-6 py-8 text-center text-gray-500">
                     No attendance records found
                   </td>
                 </tr>
@@ -288,6 +303,99 @@ export default function MyAttendance() {
           </table>
         </div>
       </div>
+
+      {/* Download My Monthly Attendance */}
+      <div className="mt-6 bg-white rounded-xl border border-gray-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <p className="text-sm font-semibold text-gray-800">Download Monthly Attendance Report</p>
+          <p className="text-xs text-gray-500">Export your day-by-day attendance log as Excel (.xlsx)</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="month"
+            value={exportMonth}
+            onChange={(e) => setExportMonth(e.target.value)}
+            className="px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-renvora-blue"
+          />
+          <button
+            type="button"
+            disabled={!exportMonth}
+            onClick={() =>
+              exportMemberMonthlyAttendance({
+                employee: {
+                  _id: user?.employeeId || '',
+                  name: user?.name || 'Employee',
+                  employeeCode: user?.employee?.employeeCode || '',
+                  department: user?.employee?.department || '',
+                },
+                records,
+                month: exportMonth,
+              })
+            }
+            className="inline-flex items-center gap-2 px-4 py-2 bg-renvora-blue hover:bg-renvora-deep disabled:opacity-50 text-white text-sm font-medium rounded-lg transition-colors"
+          >
+            <Download size={16} />
+            Download Excel
+          </button>
+        </div>
+      </div>
+
+      {/* View Attendance Modal */}
+      <Modal
+        isOpen={Boolean(viewingRecord)}
+        onClose={() => setViewingRecord(null)}
+        title="Attendance Details"
+      >
+        {viewingRecord && (
+          <div className="space-y-4 text-sm">
+            <div className="flex items-center justify-between pb-3 border-b border-gray-200">
+              <h3 className="text-base font-bold text-gray-800">
+                {formatRecordDate(viewingRecord.date)}
+              </h3>
+              <span
+                className={`px-3 py-1 rounded-full text-xs font-semibold ${
+                  viewingRecord.status === 'Present'
+                    ? 'bg-green-100 text-green-800'
+                    : viewingRecord.status === 'Absent'
+                    ? 'bg-red-100 text-red-800'
+                    : 'bg-yellow-100 text-yellow-800'
+                }`}
+              >
+                {viewingRecord.status}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-3 bg-gray-50 p-4 rounded-lg">
+              <div>
+                <p className="text-xs text-gray-500">Work Mode</p>
+                <p className="font-semibold text-gray-800 mt-0.5">{viewingRecord.workMode || 'Office'}</p>
+              </div>
+              <div>
+                <p className="text-xs text-gray-500">Check In (IST)</p>
+                <p className="font-semibold text-gray-800 mt-0.5">{viewingRecord.checkInTime || '—'}</p>
+              </div>
+              <div>
+                <p className="text-xs text-gray-500">Check Out (IST)</p>
+                <p className="font-semibold text-gray-800 mt-0.5">{viewingRecord.checkOutTime || '—'}</p>
+              </div>
+            </div>
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-1">Remarks</p>
+              <p className="p-3 bg-gray-50 rounded-lg text-gray-700 whitespace-pre-wrap">
+                {viewingRecord.remarks || 'No remarks'}
+              </p>
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setViewingRecord(null)}
+                className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium rounded-lg"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

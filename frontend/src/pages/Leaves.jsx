@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { CheckCircle2, Clock, XCircle, AlertCircle, Plus, Trash2 } from 'lucide-react';
+import { CheckCircle2, Clock, XCircle, AlertCircle, Plus, Trash2, Eye } from 'lucide-react';
 import Modal from '../components/Modal';
 import { leaveAPI, employeeAPI } from '../services/api';
 import { compareEmployeeCodes, sortByEmployeeCode } from '../utils/sorting';
+import { FormattedText } from '../utils/linkify';
 
 export default function Leaves() {
   const [leaveRequests, setLeaveRequests] = useState([]);
@@ -13,6 +14,7 @@ export default function Leaves() {
   const [filterStatus, setFilterStatus] = useState('All');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedLeaveForReview, setSelectedLeaveForReview] = useState(null);
+  const [viewingLeave, setViewingLeave] = useState(null);
   const [remarkText, setRemarkText] = useState('');
 
   // Fetch leaves on mount
@@ -240,7 +242,15 @@ export default function Leaves() {
                         {leave.status}
                       </span>
                     </td>
-                    <td className="px-6 py-4 text-center flex items-center justify-center gap-2">
+                    <td className="px-6 py-4 text-center flex items-center justify-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setViewingLeave(leave)}
+                        className="p-2 text-gray-600 hover:text-renvora-blue hover:bg-blue-50 rounded-lg transition-colors"
+                        title="View leave details"
+                      >
+                        <Eye size={18} />
+                      </button>
                       {leave.status === 'Pending' && (
                         <button
                           onClick={() => handleOpenReview(leave)}
@@ -270,6 +280,100 @@ export default function Leaves() {
           </table>
         </div>
       )}
+
+      {/* View Leave Details Modal */}
+      <Modal
+        isOpen={Boolean(viewingLeave)}
+        onClose={() => setViewingLeave(null)}
+        title="Leave Request Details"
+      >
+        {viewingLeave && (
+          <div className="space-y-4 text-sm">
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-gray-200">
+              <div>
+                <h3 className="text-lg font-bold text-gray-800">{getLeaveEmployeeName(viewingLeave)}</h3>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  {[viewingLeave?.employeeId?.employeeCode, viewingLeave?.employeeId?.department]
+                    .filter(Boolean)
+                    .join(' · ') || '—'}
+                </p>
+              </div>
+              <span
+                className={`px-3 py-1 rounded-full text-xs font-semibold ${
+                  viewingLeave.status === 'Approved'
+                    ? 'bg-green-100 text-green-800'
+                    : viewingLeave.status === 'Rejected'
+                    ? 'bg-red-100 text-red-800'
+                    : 'bg-yellow-100 text-yellow-800'
+                }`}
+              >
+                {viewingLeave.status}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 bg-gray-50 p-4 rounded-lg">
+              <div>
+                <p className="text-xs text-gray-500">Leave Type</p>
+                <p className="font-semibold text-gray-800 mt-0.5">{viewingLeave.leaveType}</p>
+              </div>
+              <div>
+                <p className="text-xs text-gray-500">From → To</p>
+                <p className="font-semibold text-gray-800 mt-0.5">
+                  {new Date(viewingLeave.fromDate).toLocaleDateString('en-IN')} –{' '}
+                  {new Date(viewingLeave.toDate).toLocaleDateString('en-IN')}
+                </p>
+              </div>
+              {viewingLeave.approvedBy?.name && (
+                <div className="col-span-2">
+                  <p className="text-xs text-gray-500">Reviewed By</p>
+                  <p className="font-semibold text-gray-800 mt-0.5">{viewingLeave.approvedBy.name}</p>
+                </div>
+              )}
+            </div>
+
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-1">
+                Reason
+              </p>
+              <div className="p-3 bg-gray-50 rounded-lg text-gray-700">
+                <FormattedText text={viewingLeave.reason} />
+              </div>
+            </div>
+
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-1">
+                Remarks
+              </p>
+              <p className="p-3 bg-gray-50 rounded-lg text-gray-700 whitespace-pre-wrap">
+                {viewingLeave.remarks || 'No remarks'}
+              </p>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
+              {viewingLeave.status === 'Pending' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = viewingLeave;
+                    setViewingLeave(null);
+                    handleOpenReview(target);
+                  }}
+                  className="px-4 py-2 bg-renvora-blue hover:bg-renvora-deep text-white font-medium rounded-lg"
+                >
+                  Review Request
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setViewingLeave(null)}
+                className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium rounded-lg"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       {/* Review Leave Modal */}
       <Modal

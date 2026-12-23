@@ -2,6 +2,7 @@ import express from 'express';
 import { query } from '../config/db.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
 import { compareEmployeeCodes } from '../utils/sorting.js';
+import { notifyEmployee } from '../utils/notifications.js';
 
 const router = express.Router();
 
@@ -282,7 +283,19 @@ router.put('/:id', authenticate, requireRole('admin'), async (req, res) => {
     );
 
     const rows = await query(`${SELECT_PAYMENTS} WHERE mp.id = ? LIMIT 1`, [current.id]);
-    res.status(200).json(mapPayment(rows[0]));
+    const updatedPayment = rows[0];
+    if (nextStatus === 'Paid' && current.status !== 'Paid') {
+      await notifyEmployee({
+        employeeId: updatedPayment.employee_id,
+        dedupeKey: `payment-paid-${updatedPayment.id}`,
+        title: `Payment Credited (${updatedPayment.payment_month})`,
+        message: `Your payout of ₹${Number(updatedPayment.net_amount || 0).toLocaleString('en-IN')} for ${updatedPayment.payment_month} has been marked Paid.`,
+        type: 'Payment',
+        link: '',
+        io: req.app.get('io'),
+      });
+    }
+    res.status(200).json(mapPayment(updatedPayment));
   } catch (error) {
     res.status(500).json({ message: error.message });
   }

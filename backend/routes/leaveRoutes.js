@@ -3,6 +3,7 @@ import { query } from '../config/db.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
 import { mapLeave } from '../utils/serializers.js';
 import { compareEmployeeCodes } from '../utils/sorting.js';
+import { notifyAdmins, notifyEmployee } from '../utils/notifications.js';
 
 const router = express.Router();
 
@@ -122,7 +123,17 @@ router.post('/', authenticate, async (req, res) => {
     );
 
     const rows = await query(`${SELECT_LEAVES} WHERE l.id = ? LIMIT 1`, [result.insertId]);
-    res.status(201).json(mapLeave(rows[0]));
+    const createdLeave = rows[0];
+    await notifyAdmins({
+      dedupeKey: `leave-pending-${createdLeave.id}`,
+      title: 'Pending leave request',
+      message: `${createdLeave.emp_name || 'An employee'} requested ${createdLeave.leave_type} leave.`,
+      type: 'Leave',
+      link: '/leaves',
+      excludeUserId: req.user.id,
+      io: req.app.get('io'),
+    });
+    res.status(201).json(mapLeave(createdLeave));
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -154,6 +165,18 @@ router.put('/:id', authenticate, requireRole('admin'), async (req, res) => {
 
     if (status === 'Approved') {
       await syncLeaveToAttendance(updated);
+    }
+
+    if (status === 'Approved' || status === 'Rejected') {
+      await notifyEmployee({
+        employeeId: updated.employee_id,
+        dedupeKey: `leave-status-${updated.id}-${status}`,
+        title: `Leave ${status}`,
+        message: `Your ${updated.leave_type} leave request was ${status.toLowerCase()}.`,
+        type: 'Leave',
+        link: '/my-leaves',
+        io: req.app.get('io'),
+      });
     }
 
     res.status(200).json(mapLeave(updated));

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { TrendingUp, Award, CheckCircle, Clock, Zap, Target, AlertCircle } from 'lucide-react';
+import { TrendingUp, Award, CheckCircle, Clock, Zap, Target, AlertCircle, Eye } from 'lucide-react';
+import Modal from '../components/Modal';
 import { formatCurrency } from '../utils/formatters';
 import { aiAPI } from '../services/api';
 import { compareEmployeeCodes } from '../utils/sorting';
@@ -10,6 +11,7 @@ const PromotionRecommendations = () => {
   const [error, setError] = useState(null);
   const [filter, setFilter] = useState('all'); // all, eligible, pending
   const [sortBy, setSortBy] = useState('code'); // code, score, name, tenure
+  const [viewingEmployee, setViewingEmployee] = useState(null);
 
   useEffect(() => {
     fetchPromotionData();
@@ -243,7 +245,18 @@ const PromotionRecommendations = () => {
                   >
                     <span className="text-2xl sm:text-3xl font-bold">{employee.promotionScore}</span>
                   </div>
-                  <p className="text-xs text-gray-600">Promotion Score</p>
+                  <div className="flex items-center gap-2">
+                    <p className="text-xs text-gray-600">Promotion Score</p>
+                    <button
+                      type="button"
+                      onClick={() => setViewingEmployee(employee)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-renvora-blue bg-white/80 hover:bg-white border border-gray-200 rounded-lg transition-colors"
+                      title="View full evaluation details"
+                    >
+                      <Eye size={14} />
+                      View
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -298,6 +311,84 @@ const PromotionRecommendations = () => {
             <p className="text-gray-600">Try adjusting your filters</p>
           </div>
         )}
+
+        {/* View Promotion Recommendation Details Modal */}
+        <Modal
+          isOpen={Boolean(viewingEmployee)}
+          onClose={() => setViewingEmployee(null)}
+          title="Promotion Evaluation Details"
+        >
+          {viewingEmployee && (
+            <div className="space-y-4 text-sm">
+              <div className="flex items-start justify-between gap-3 pb-3 border-b border-gray-200">
+                <div>
+                  <h3 className="text-lg font-bold text-gray-900">{viewingEmployee.name}</h3>
+                  <p className="text-xs text-gray-500 mt-0.5">
+                    {[viewingEmployee.employeeCode, viewingEmployee.role, viewingEmployee.department]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </p>
+                </div>
+                <span
+                  className={`px-3 py-1 rounded-full text-xs font-semibold ${
+                    viewingEmployee.promotionEligible
+                      ? 'bg-green-100 text-green-800'
+                      : 'bg-yellow-100 text-yellow-800'
+                  }`}
+                >
+                  {viewingEmployee.promotionEligible ? 'Eligible' : 'Not Yet Eligible'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 bg-gray-50 p-4 rounded-lg">
+                <div>
+                  <p className="text-xs text-gray-500">Promotion Score</p>
+                  <p className="text-xl font-bold text-renvora-blue mt-0.5">
+                    {viewingEmployee.promotionScore} / 100
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-gray-500">Performance Rating</p>
+                  <p className="font-bold text-gray-800 mt-0.5">{viewingEmployee.performanceRating}/5</p>
+                </div>
+                <div>
+                  <p className="text-xs text-gray-500">Monthly Attendance</p>
+                  <p className="font-bold text-gray-800 mt-0.5">
+                    {viewingEmployee.attendancePercentageMonth}%
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-gray-500">Projects / Tasks Done</p>
+                  <p className="font-bold text-gray-800 mt-0.5">{viewingEmployee.projectsCompleted}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-gray-500">Tenure</p>
+                  <p className="font-bold text-gray-800 mt-0.5">{viewingEmployee.yearsOfService} yrs</p>
+                </div>
+                <div>
+                  <p className="text-xs text-gray-500">Work Mode</p>
+                  <p className="font-bold text-gray-800 mt-0.5">
+                    {viewingEmployee.workFromHome ? 'WFH / Remote' : 'Office'}
+                  </p>
+                </div>
+                <div className="col-span-2">
+                  <p className="text-xs text-gray-500">Email</p>
+                  <p className="font-semibold text-gray-800 mt-0.5 break-all">{viewingEmployee.email}</p>
+                </div>
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setViewingEmployee(null)}
+                  className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium rounded-lg"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          )}
+        </Modal>
       </div>
     </div>
   );

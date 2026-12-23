@@ -9,11 +9,13 @@ import {
   Crown,
   AlertCircle,
   Search,
+  Eye,
 } from 'lucide-react';
 import Modal from '../components/Modal';
 import { projectAPI, employeeAPI } from '../services/api';
 import { formatCurrency } from '../utils/formatters';
 import { sortByEmployeeCode } from '../utils/sorting';
+import { FormattedText } from '../utils/linkify';
 
 const STATUS_OPTIONS = ['Planned', 'In Progress', 'On Hold', 'Completed'];
 
@@ -49,6 +51,7 @@ export default function Projects() {
   const [error, setError] = useState(null);
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [editingProject, setEditingProject] = useState(null);
+  const [viewingProject, setViewingProject] = useState(null);
 
   useEffect(() => {
     const loadData = async () => {
@@ -202,6 +205,14 @@ export default function Projects() {
 
                   <div className="flex items-center gap-1 shrink-0">
                     <button
+                      type="button"
+                      onClick={() => setViewingProject(project)}
+                      className="p-2 text-gray-600 hover:text-renvora-blue hover:bg-blue-50 rounded-lg transition-colors"
+                      title="View project details"
+                    >
+                      <Eye size={18} />
+                    </button>
+                    <button
                       onClick={() => setEditingProject(project)}
                       className="p-2 text-renvora-blue hover:bg-blue-50 rounded-lg transition-colors"
                       title="Edit project"
@@ -307,6 +318,139 @@ export default function Projects() {
           No projects found. Click <strong>New Project</strong> to create one.
         </div>
       )}
+
+      {/* View Project Details Modal */}
+      <Modal
+        isOpen={Boolean(viewingProject)}
+        onClose={() => setViewingProject(null)}
+        title="Project Details"
+      >
+        {viewingProject && (
+          <div className="space-y-4 text-sm">
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-gray-200">
+              <div>
+                <h3 className="text-lg font-bold text-gray-900">{viewingProject.name}</h3>
+                {viewingProject.clientName && (
+                  <p className="text-xs text-gray-500 mt-0.5">Client: {viewingProject.clientName}</p>
+                )}
+              </div>
+              <span
+                className={`px-2.5 py-0.5 rounded-full text-xs font-semibold shrink-0 ${statusStyle(
+                  viewingProject.status
+                )}`}
+              >
+                {viewingProject.status}
+              </span>
+            </div>
+
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-1">
+                Description / Requirements
+              </p>
+              <div className="p-3 bg-gray-50 rounded-lg text-gray-700 max-h-56 overflow-y-auto">
+                {viewingProject.description ? (
+                  <FormattedText text={viewingProject.description} />
+                ) : (
+                  <p className="text-gray-400 italic">No description provided.</p>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 bg-gray-50 p-4 rounded-lg">
+              <div>
+                <p className="text-xs text-gray-500">Start Date</p>
+                <p className="font-semibold text-gray-800 mt-0.5">
+                  {formatProjectDate(viewingProject.startDate)}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-gray-500">End Date</p>
+                <p className="font-semibold text-gray-800 mt-0.5">
+                  {formatProjectDate(viewingProject.endDate)}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-gray-500">Costing</p>
+                <p className="font-bold text-renvora-blue mt-0.5">
+                  {formatCurrency(viewingProject.costing)}
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between text-xs mb-1.5">
+                <span className="font-semibold text-gray-600">
+                  Task Progress ({viewingProject.taskProgress?.done || 0}/
+                  {viewingProject.taskProgress?.total || 0} done)
+                </span>
+                <span className="font-bold text-renvora-blue">
+                  {viewingProject.taskProgress?.percent || 0}%
+                </span>
+              </div>
+              <div className="w-full h-2 bg-gray-100 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-r from-renvora-blue to-renvora-cyan"
+                  style={{ width: `${viewingProject.taskProgress?.percent || 0}%` }}
+                />
+              </div>
+            </div>
+
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-2">
+                Team Members ({viewingProject.teamMembers?.length || 0})
+              </p>
+              {viewingProject.teamMembers?.length ? (
+                <div className="max-h-44 overflow-y-auto border border-gray-200 rounded-lg divide-y divide-gray-100">
+                  {viewingProject.teamMembers.map((member) => (
+                    <div
+                      key={member.employeeId}
+                      className="px-3 py-2 flex items-center justify-between text-xs"
+                    >
+                      <div>
+                        <span className="font-semibold text-gray-800">{member.name}</span>
+                        <span className="text-gray-500 ml-2">
+                          {[member.employeeCode, member.department, member.role]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </span>
+                      </div>
+                      {member.isLead && (
+                        <span className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-700 font-semibold">
+                          Lead
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-gray-400">No team members assigned.</p>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
+              <button
+                type="button"
+                onClick={() => {
+                  const target = viewingProject;
+                  setViewingProject(null);
+                  setEditingProject(target);
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-renvora-blue hover:bg-renvora-deep text-white font-medium rounded-lg"
+              >
+                <Edit2 size={15} />
+                Edit Project
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewingProject(null)}
+                className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium rounded-lg"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       {/* Add Modal */}
       <Modal isOpen={isAddOpen} onClose={() => setIsAddOpen(false)} title="Create Project">

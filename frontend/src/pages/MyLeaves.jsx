@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { FileText, Plus, Trash2, CheckCircle2, Clock, XCircle, AlertCircle } from 'lucide-react';
+import { FileText, Plus, Trash2, CheckCircle2, Clock, XCircle, AlertCircle, Eye } from 'lucide-react';
 import Modal from '../components/Modal';
 import { leaveAPI } from '../services/api';
+import { FormattedText } from '../utils/linkify';
 
 export default function MyLeaves() {
   const [leaves, setLeaves] = useState([]);
   const [filterStatus, setFilterStatus] = useState('All');
   const [isAddOpen, setIsAddOpen] = useState(false);
+  const [viewingLeave, setViewingLeave] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -135,17 +137,25 @@ export default function MyLeaves() {
                     </td>
                     <td className="px-6 py-4 text-sm text-gray-500">{leave.remarks || '—'}</td>
                     <td className="px-6 py-4 text-center">
-                      {leave.status === 'Pending' ? (
+                      <div className="flex items-center justify-center gap-1.5">
                         <button
-                          onClick={() => handleCancel(leave._id)}
-                          className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                          title="Cancel request"
+                          type="button"
+                          onClick={() => setViewingLeave(leave)}
+                          className="p-2 text-gray-600 hover:text-renvora-blue hover:bg-blue-50 rounded-lg transition-colors"
+                          title="View leave details"
                         >
-                          <Trash2 size={18} />
+                          <Eye size={18} />
                         </button>
-                      ) : (
-                        <span className="text-xs text-gray-400">Locked</span>
-                      )}
+                        {leave.status === 'Pending' && (
+                          <button
+                            onClick={() => handleCancel(leave._id)}
+                            className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                            title="Cancel request"
+                          >
+                            <Trash2 size={18} />
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -160,6 +170,70 @@ export default function MyLeaves() {
           </table>
         </div>
       </div>
+
+      <Modal
+        isOpen={Boolean(viewingLeave)}
+        onClose={() => setViewingLeave(null)}
+        title="Leave Request Details"
+      >
+        {viewingLeave && (
+          <div className="space-y-4 text-sm">
+            <div className="flex items-center justify-between pb-3 border-b border-gray-200">
+              <span className="bg-blue-100 text-renvora-blue px-3 py-1 rounded-full text-xs font-semibold">
+                {viewingLeave.leaveType} Leave
+              </span>
+              <span
+                className={`px-3 py-1 rounded-full text-xs font-semibold ${
+                  viewingLeave.status === 'Approved'
+                    ? 'bg-green-100 text-green-800'
+                    : viewingLeave.status === 'Rejected'
+                    ? 'bg-red-100 text-red-800'
+                    : 'bg-yellow-100 text-yellow-800'
+                }`}
+              >
+                {viewingLeave.status}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-3 bg-gray-50 p-4 rounded-lg">
+              <div>
+                <p className="text-xs text-gray-500">From Date</p>
+                <p className="font-semibold text-gray-800 mt-0.5">
+                  {new Date(viewingLeave.fromDate).toLocaleDateString('en-IN')}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-gray-500">To Date</p>
+                <p className="font-semibold text-gray-800 mt-0.5">
+                  {new Date(viewingLeave.toDate).toLocaleDateString('en-IN')}
+                </p>
+              </div>
+            </div>
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-1">Reason</p>
+              <div className="p-3 bg-gray-50 rounded-lg text-gray-700">
+                <FormattedText text={viewingLeave.reason} />
+              </div>
+            </div>
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-1">
+                Admin Remarks
+              </p>
+              <p className="p-3 bg-gray-50 rounded-lg text-gray-700 whitespace-pre-wrap">
+                {viewingLeave.remarks || 'No remarks yet'}
+              </p>
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setViewingLeave(null)}
+                className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium rounded-lg"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       <Modal isOpen={isAddOpen} onClose={() => setIsAddOpen(false)} title="Apply for Leave">
         <ApplyLeaveForm

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { Home, MapPin, Users, PieChart, Filter, Grid, List } from 'lucide-react';
+import { Home, MapPin, Users, PieChart, Filter, Grid, List, Eye } from 'lucide-react';
 import { ResponsiveContainer, PieChart as RechartsPieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from 'recharts';
+import Modal from '../components/Modal';
 import { aiAPI } from '../services/api';
 import { sortByEmployeeCode } from '../utils/sorting';
 
@@ -11,6 +12,7 @@ const WorkFromHome = () => {
   const [filter, setFilter] = useState('all'); // all, wfh, office
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [viewingEmployee, setViewingEmployee] = useState(null);
 
   useEffect(() => {
     fetchWorkFromHomeData();
@@ -335,11 +337,21 @@ const WorkFromHome = () => {
   {[employee.employeeCode, employee.role].filter(Boolean).join(' · ')}
 </p>
                     </div>
-                    {employee.workFromHome ? (
-                      <Home className="w-6 h-6 text-blue-500 flex-shrink-0" />
-                    ) : (
-                      <MapPin className="w-6 h-6 text-green-500 flex-shrink-0" />
-                    )}
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setViewingEmployee(employee)}
+                        className="p-1.5 text-gray-500 hover:text-renvora-blue hover:bg-blue-50 rounded-lg transition-colors"
+                        title="View employee details"
+                      >
+                        <Eye size={18} />
+                      </button>
+                      {employee.workFromHome ? (
+                        <Home className="w-6 h-6 text-blue-500 flex-shrink-0" />
+                      ) : (
+                        <MapPin className="w-6 h-6 text-green-500 flex-shrink-0" />
+                      )}
+                    </div>
                   </div>
 
                   <div className="space-y-2 mb-4 text-sm text-gray-600">
@@ -420,7 +432,7 @@ const WorkFromHome = () => {
                     <p className="text-gray-500 text-xs">{employee.department}</p>
                   </div>
 
-                  <div className="flex flex-wrap gap-4">
+                  <div className="flex flex-wrap items-center gap-4">
                     <div className="text-center">
                       <p className="text-gray-600 text-xs">Performance</p>
                       <p className="text-lg font-bold text-blue-600">{employee.performanceRating}/5</p>
@@ -429,12 +441,80 @@ const WorkFromHome = () => {
                       <p className="text-gray-600 text-xs">Attendance</p>
                       <p className="text-lg font-bold text-green-600">{employee.attendancePercentageMonth}%</p>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => setViewingEmployee(employee)}
+                      className="p-2 text-gray-500 hover:text-renvora-blue hover:bg-blue-50 rounded-lg transition-colors"
+                      title="View employee details"
+                    >
+                      <Eye size={18} />
+                    </button>
                   </div>
                 </div>
               </div>
             ))}
           </div>
         )}
+
+        {/* View Employee WFH Details Modal */}
+        <Modal
+          isOpen={Boolean(viewingEmployee)}
+          onClose={() => setViewingEmployee(null)}
+          title="Work Arrangement Details"
+        >
+          {viewingEmployee && (
+            <div className="space-y-4 text-sm">
+              <div className="flex items-start justify-between gap-3 pb-3 border-b border-gray-200">
+                <div>
+                  <h3 className="text-lg font-bold text-gray-900">{viewingEmployee.name}</h3>
+                  <p className="text-xs text-gray-500 mt-0.5">
+                    {[viewingEmployee.employeeCode, viewingEmployee.role, viewingEmployee.department]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </p>
+                </div>
+                <span
+                  className={`px-3 py-1 rounded-full text-xs font-semibold ${
+                    viewingEmployee.workFromHome
+                      ? 'bg-blue-100 text-blue-800'
+                      : 'bg-green-100 text-green-800'
+                  }`}
+                >
+                  {viewingEmployee.workFromHome ? 'Remote (WFH)' : 'Office'}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-3 bg-gray-50 p-4 rounded-lg">
+                <div>
+                  <p className="text-xs text-gray-500">Email</p>
+                  <p className="font-semibold text-gray-800 mt-0.5 break-all">{viewingEmployee.email}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-gray-500">Department</p>
+                  <p className="font-semibold text-gray-800 mt-0.5">{viewingEmployee.department}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-gray-500">Performance Rating</p>
+                  <p className="font-bold text-blue-600 mt-0.5">{viewingEmployee.performanceRating}/5</p>
+                </div>
+                <div>
+                  <p className="text-xs text-gray-500">Monthly Attendance</p>
+                  <p className="font-bold text-green-600 mt-0.5">
+                    {viewingEmployee.attendancePercentageMonth}%
+                  </p>
+                </div>
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setViewingEmployee(null)}
+                  className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium rounded-lg"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          )}
+        </Modal>
       </div>
     </div>
   );

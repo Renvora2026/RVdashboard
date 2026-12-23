@@ -11,11 +11,13 @@ import {
   Crown,
   Users,
   RotateCcw,
+  Eye,
 } from 'lucide-react';
 import Modal from '../components/Modal';
 import SquareAvatar from '../components/SquareAvatar';
 import { taskAPI } from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import { FormattedText } from '../utils/linkify';
 
 const STATUS_OPTIONS = ['Todo', 'In Progress', 'Review', 'Done'];
 const PRIORITY_OPTIONS = ['Low', 'Medium', 'High', 'Urgent'];
@@ -78,6 +80,7 @@ export default function Tasks() {
   const [error, setError] = useState(null);
   const [createPreset, setCreatePreset] = useState(null);
   const [editingTask, setEditingTask] = useState(null);
+  const [viewingTask, setViewingTask] = useState(null);
 
   useEffect(() => {
     const loadData = async () => {
@@ -496,7 +499,14 @@ export default function Tasks() {
                       <tr key={task._id} className="border-b border-gray-200 hover:bg-gray-50">
                         <td className="px-5 py-4 max-w-xs">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <p className="text-sm font-semibold text-gray-800">{task.title}</p>
+                            <button
+                              type="button"
+                              onClick={() => setViewingTask(task)}
+                              className="text-left text-sm font-semibold text-gray-800 hover:text-renvora-blue transition-colors"
+                              title="Click to view full task requirement"
+                            >
+                              {task.title}
+                            </button>
                             {task.project?.name ? (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-blue-50 text-renvora-blue border border-blue-100">
                                 <FolderKanban size={11} />
@@ -582,6 +592,14 @@ export default function Tasks() {
                         </td>
                         <td className="px-5 py-4 text-center">
                           <div className="flex items-center justify-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setViewingTask(task)}
+                              className="p-2 text-gray-600 hover:text-renvora-blue hover:bg-blue-50 rounded-lg transition-colors"
+                              title="View full requirement"
+                            >
+                              <Eye size={18} />
+                            </button>
                             {statusEditable && (
                               <button
                                 type="button"
@@ -619,6 +637,157 @@ export default function Tasks() {
           </div>
         </div>
       )}
+
+      {/* View Full Task Requirement Modal */}
+      <Modal
+        isOpen={Boolean(viewingTask)}
+        onClose={() => setViewingTask(null)}
+        title="Task Requirement & Details"
+      >
+        {viewingTask && (
+          <div className="space-y-4 text-sm">
+            <div className="pb-3 border-b border-gray-200">
+              <div className="flex flex-wrap items-center gap-2 mb-2">
+                <span
+                  className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${statusBadge(
+                    viewingTask.status
+                  )}`}
+                >
+                  {viewingTask.status}
+                </span>
+                <span
+                  className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${priorityBadge(
+                    viewingTask.priority
+                  )}`}
+                >
+                  {viewingTask.priority} Priority
+                </span>
+                {viewingTask.project?.name ? (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-renvora-blue border border-blue-100">
+                    <FolderKanban size={12} />
+                    {viewingTask.project.name}
+                  </span>
+                ) : (
+                  <span className="px-2.5 py-0.5 rounded-full text-xs bg-gray-100 text-gray-600">
+                    General Task
+                  </span>
+                )}
+              </div>
+              <h3 className="text-lg font-bold text-gray-900">{viewingTask.title}</h3>
+            </div>
+
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-1.5">
+                Full Requirement / Description
+              </p>
+              <div className="p-4 bg-gray-50 border border-gray-200 rounded-lg text-gray-800 max-h-72 overflow-y-auto">
+                {viewingTask.description ? (
+                  <FormattedText text={viewingTask.description} />
+                ) : (
+                  <p className="text-gray-400 italic">No detailed requirement provided.</p>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-gray-50 p-4 rounded-lg">
+              <div>
+                <p className="text-xs text-gray-500">Assigned To</p>
+                <div className="flex items-center gap-2 mt-1">
+                  <SquareAvatar
+                    src={viewingTask.assignedTo?.avatarUrl}
+                    name={viewingTask.assignedTo?.name}
+                    size="xs"
+                  />
+                  <div>
+                    <p className="font-semibold text-gray-800">
+                      {viewingTask.assignedTo?.name || 'Unassigned'}
+                    </p>
+                    <p className="text-xs text-gray-500">
+                      {viewingTask.assignedTo?.isAdmin
+                        ? 'Admin'
+                        : [viewingTask.assignedTo?.employeeCode, viewingTask.assignedTo?.department]
+                            .filter(Boolean)
+                            .join(' · ')}
+                    </p>
+                  </div>
+                </div>
+              </div>
+              <div>
+                <p className="text-xs text-gray-500">Asked / Assigned By</p>
+                <p className="font-semibold text-gray-800 mt-1">
+                  {viewingTask.assignedBy?.name || '—'}
+                </p>
+                {viewingTask.assignedBy?.role && (
+                  <p className="text-xs text-gray-500 capitalize">{viewingTask.assignedBy.role}</p>
+                )}
+              </div>
+              <div>
+                <p className="text-xs text-gray-500">Due Date</p>
+                <p className="font-semibold text-gray-800 mt-0.5">
+                  {viewingTask.dueDate
+                    ? new Date(viewingTask.dueDate).toLocaleDateString('en-IN', {
+                        timeZone: 'UTC',
+                        day: '2-digit',
+                        month: 'short',
+                        year: 'numeric',
+                      })
+                    : 'No deadline'}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-gray-500">Hours (Logged / Estimated)</p>
+                <p className="font-semibold text-gray-800 mt-0.5">
+                  {viewingTask.loggedHours || 0}h / {viewingTask.estimatedHours || 0}h
+                </p>
+              </div>
+              {viewingTask.createdAt && (
+                <div>
+                  <p className="text-xs text-gray-500">Created At</p>
+                  <p className="text-gray-700 mt-0.5">
+                    {new Date(viewingTask.createdAt).toLocaleString('en-IN', {
+                      timeZone: 'Asia/Kolkata',
+                    })}
+                  </p>
+                </div>
+              )}
+              {viewingTask.completedAt && (
+                <div>
+                  <p className="text-xs text-gray-500">Completed At</p>
+                  <p className="text-green-700 font-medium mt-0.5">
+                    {new Date(viewingTask.completedAt).toLocaleString('en-IN', {
+                      timeZone: 'Asia/Kolkata',
+                    })}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
+              {canModifyStatus(viewingTask) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const taskToEdit = viewingTask;
+                    setViewingTask(null);
+                    setEditingTask(taskToEdit);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-renvora-blue hover:bg-renvora-deep text-white font-medium rounded-lg"
+                >
+                  <Edit2 size={15} />
+                  {canEditAllFields(viewingTask) ? 'Edit Task' : 'Update / Log Hours'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setViewingTask(null)}
+                className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium rounded-lg"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       {/* Assign / Ask Task Modal */}
       <Modal

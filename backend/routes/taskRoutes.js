@@ -3,6 +3,7 @@ import { query } from '../config/db.js';
 import { authenticate } from '../middleware/auth.js';
 import { mapTask } from '../utils/serializers.js';
 import { compareEmployeeCodes, sortByEmployeeCode } from '../utils/sorting.js';
+import { createNotification, notifyEmployee } from '../utils/notifications.js';
 
 const router = express.Router();
 
@@ -264,7 +265,18 @@ router.post('/', authenticate, async (req, res) => {
     }
 
     const rows = await query(`${SELECT_TASKS} WHERE t.id = ? LIMIT 1`, [result.insertId]);
-    res.status(201).json(mapTask(rows[0]));
+    const createdTask = rows[0];
+    await notifyEmployee({
+      employeeId: createdTask.assigned_to,
+      dedupeKey: `task-open-${createdTask.id}`,
+      title: `New Task: ${createdTask.title}`,
+      message: `${req.user.name || 'Someone'} assigned you a ${createdTask.priority} priority task.`,
+      type: 'Task',
+      link: '/tasks',
+      excludeUserId: req.user.id,
+      io: req.app.get('io'),
+    });
+    res.status(201).json(mapTask(createdTask));
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -385,6 +397,43 @@ router.put('/:id', authenticate, async (req, res) => {
     const updated = rows[0];
     if (updated.status === 'Done' && updated.assigned_to) {
       await syncCompletedCount(updated.assigned_to);
+    }
+
+    const io = req.app.get('io');
+    if (updated.status !== current.status) {
+      if (updated.assigned_by && String(updated.assigned_by) !== String(req.user.id)) {
+        await createNotification({
+          userId: updated.assigned_by,
+          title: `Task ${updated.status}: ${updated.title}`,
+          message: `${req.user.name || 'Assignee'} updated task status to ${updated.status}.`,
+          type: 'Task',
+          link: '/tasks',
+          io,
+        });
+      }
+      await notifyEmployee({
+        employeeId: updated.assigned_to,
+        title: `Task ${updated.status}: ${updated.title}`,
+        message: `${req.user.name || 'Someone'} updated task status to ${updated.status}.`,
+        type: 'Task',
+        link: '/tasks',
+        excludeUserId: req.user.id,
+        io,
+      });
+    } else if (
+      updated.assigned_to &&
+      String(updated.assigned_to) !== String(current.assigned_to || '')
+    ) {
+      await notifyEmployee({
+        employeeId: updated.assigned_to,
+        dedupeKey: `task-open-${updated.id}`,
+        title: `Task Assigned: ${updated.title}`,
+        message: `${req.user.name || 'Someone'} assigned this task to you.`,
+        type: 'Task',
+        link: '/tasks',
+        excludeUserId: req.user.id,
+        io,
+      });
     }
 
     res.status(200).json(mapTask(updated));

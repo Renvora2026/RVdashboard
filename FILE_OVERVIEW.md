@@ -2,7 +2,7 @@
 
 ## 📦 Project: Employee Management System (MERN Stack)
 **Created:** March 2024  
-**Version:** 1.0.0 (Prototype)  
+**Version:** 1.1.0  
 **Status:** Development Ready ✅
 
 ---

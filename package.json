@@ -1,6 +1,6 @@
 {
   "name": "renvora-workplace-portal",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Renvora Tech Workplace Portal (Frontend + Express/MySQL/Socket.IO Backend)",
   "main": "server.cjs",
   "private": true,

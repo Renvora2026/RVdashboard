@@ -1,9 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Bell, LogOut, Settings, MessageSquare, Camera, Menu, CheckCheck, Trash2 } from 'lucide-react';
+import { Bell, LogOut, Settings, MessageSquare, Camera, Menu, CheckCheck, Trash2, Volume2, VolumeX } from 'lucide-react';
 import { io } from 'socket.io-client';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { notificationAPI, chatAPI, SOCKET_URL } from '../services/api';
+import {
+  isSoundEnabled,
+  setSoundEnabled,
+  unlockNotificationSound,
+  playNotificationBeep,
+} from '../utils/notificationSound';
 import SquareAvatar from './SquareAvatar';
 import ProfilePictureModal from './ProfilePictureModal';
 
@@ -14,14 +20,32 @@ export default function Navbar({ onOpenMobileMenu }) {
   const [showNotifications, setShowNotifications] = useState(false);
   const [unreadChatCount, setUnreadChatCount] = useState(0);
   const [isAvatarModalOpen, setIsAvatarModalOpen] = useState(false);
+  const [soundOn, setSoundOn] = useState(() => isSoundEnabled());
   const notifRef = useRef(null);
+  const userIdRef = useRef(user?.id);
+  const seenNotifIdsRef = useRef(new Set());
+
+  useEffect(() => {
+    userIdRef.current = user?.id;
+  }, [user?.id]);
+
+  const handleToggleSound = () => {
+    const next = !soundOn;
+    setSoundOn(next);
+    setSoundEnabled(next);
+    if (next) {
+      playNotificationBeep('notification', { force: true });
+    }
+  };
 
   const unreadNotifCount = notifications.filter((n) => !n.read).length;
 
   const fetchNotifications = async () => {
     try {
       const response = await notificationAPI.getAll();
-      setNotifications(Array.isArray(response.data) ? response.data : []);
+      const list = Array.isArray(response.data) ? response.data : [];
+      list.forEach((item) => seenNotifIdsRef.current.add(item._id));
+      setNotifications(list);
     } catch (error) {
       setNotifications([]);
     }
@@ -37,6 +61,7 @@ export default function Navbar({ onOpenMobileMenu }) {
   };
 
   useEffect(() => {
+    unlockNotificationSound();
     fetchNotifications();
     fetchUnreadCount();
 
@@ -47,15 +72,18 @@ export default function Navbar({ onOpenMobileMenu }) {
     let socket;
     if (token) {
       socket = io(SOCKET_URL, { auth: { token }, transports: ['websocket', 'polling'] });
-      socket.on('chat:message', () => {
+      socket.on('chat:message', (msg) => {
         fetchUnreadCount();
+        if (msg?.senderId && String(msg.senderId) !== String(userIdRef.current)) {
+          playNotificationBeep('message');
+        }
       });
       socket.on('notification:new', (notif) => {
         if (!notif?._id) return;
-        setNotifications((prev) => {
-          if (prev.some((item) => item._id === notif._id)) return prev;
-          return [notif, ...prev].slice(0, 100);
-        });
+        if (seenNotifIdsRef.current.has(notif._id)) return;
+        seenNotifIdsRef.current.add(notif._id);
+        setNotifications((prev) => [notif, ...prev.filter((item) => item._id !== notif._id)].slice(0, 100));
+        playNotificationBeep('notification');
       });
     }
 
@@ -203,16 +231,30 @@ export default function Navbar({ onOpenMobileMenu }) {
                     </span>
                   )}
                 </span>
-                {unreadNotifCount > 0 && (
+                <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
-                    onClick={handleMarkAllRead}
-                    className="inline-flex items-center gap-1 text-xs font-medium text-renvora-blue hover:text-renvora-deep transition-colors"
+                    onClick={handleToggleSound}
+                    className={`p-1 rounded-md transition-colors ${
+                      soundOn
+                        ? 'text-renvora-blue hover:bg-blue-100/70'
+                        : 'text-gray-400 hover:bg-gray-200/70'
+                    }`}
+                    title={soundOn ? 'Mute notification sound' : 'Unmute notification sound'}
                   >
-                    <CheckCheck size={14} />
-                    Mark all read
+                    {soundOn ? <Volume2 size={15} /> : <VolumeX size={15} />}
                   </button>
-                )}
+                  {unreadNotifCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleMarkAllRead}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-renvora-blue hover:text-renvora-deep transition-colors"
+                    >
+                      <CheckCheck size={14} />
+                      Mark all read
+                    </button>
+                  )}
+                </div>
               </div>
               {notifications.length > 0 ? (
                 <div className="max-h-80 overflow-y-auto">

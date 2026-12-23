@@ -133,8 +133,8 @@ const formatConversationTimestamp = (value) => {
   }).format(new Date(value));
 };
 
-const INLINE_TOKEN_PATTERN =
-  /(`[^`\n]+`|\*\*[^*\n]+\*\*|~~[^~\n]+~~|(?<!\*)\*[^*\n]+\*(?!\*)|(?<!\w)_[^_\n]+_(?!\w)|https?:\/\/[^\s<>"]+|www\.[^\s<>"]+)/gi;
+const INLINE_TOKEN_SOURCE =
+  '(`[^`\\n]+`|\\*\\*[^*\\n]+\\*\\*|~~[^~\\n]+~~|(?<!\\*)\\*[^*\\n]+\\*(?!\\*)|(?<!\\w)_[^_\\n]+_(?!\\w)|https?:\\/\\/[^\\s<>"]+|www\\.[^\\s<>"]+)';
 
 const splitTrailingPunctuation = (url) => {
   let clean = url;
@@ -162,13 +162,20 @@ const splitTrailingPunctuation = (url) => {
   return { clean, trailing };
 };
 
-const renderInlineFormatted = (text, isMine, keyPrefix = 'in') => {
+const renderInlineFormatted = (text, isMine, keyPrefix = 'in', depth = 0) => {
+  if (!text) return text;
+  if (depth > 4) return text;
+
+  const pattern = new RegExp(INLINE_TOKEN_SOURCE, 'gi');
   const parts = [];
   let lastIndex = 0;
-  INLINE_TOKEN_PATTERN.lastIndex = 0;
 
   let match;
-  while ((match = INLINE_TOKEN_PATTERN.exec(text)) !== null) {
+  while ((match = pattern.exec(text)) !== null) {
+    if (match[0].length === 0) {
+      pattern.lastIndex += 1;
+      continue;
+    }
     if (match.index > lastIndex) {
       parts.push(text.slice(lastIndex, match.index));
     }
@@ -190,13 +197,13 @@ const renderInlineFormatted = (text, isMine, keyPrefix = 'in') => {
     } else if (token.startsWith('**') && token.endsWith('**')) {
       parts.push(
         <strong key={key} className="font-semibold">
-          {renderInlineFormatted(token.slice(2, -2), isMine, `${key}-b`)}
+          {renderInlineFormatted(token.slice(2, -2), isMine, `${key}-b`, depth + 1)}
         </strong>
       );
     } else if (token.startsWith('~~') && token.endsWith('~~')) {
       parts.push(
         <del key={key} className="line-through opacity-85">
-          {renderInlineFormatted(token.slice(2, -2), isMine, `${key}-s`)}
+          {renderInlineFormatted(token.slice(2, -2), isMine, `${key}-s`, depth + 1)}
         </del>
       );
     } else if (
@@ -205,7 +212,7 @@ const renderInlineFormatted = (text, isMine, keyPrefix = 'in') => {
     ) {
       parts.push(
         <em key={key} className="italic">
-          {renderInlineFormatted(token.slice(1, -1), isMine, `${key}-i`)}
+          {renderInlineFormatted(token.slice(1, -1), isMine, `${key}-i`, depth + 1)}
         </em>
       );
     } else {
@@ -839,20 +846,27 @@ export default function Messages() {
 
   const selectConversation = async (conv) => {
     try {
+      activeConvIdRef.current = conv._id;
       setActiveConv(conv);
       setIsManageGroupOpen(false);
       setMobileShowChat(true);
+      setMessages([]);
       setLoadingMessages(true);
       const res = await chatAPI.getMessages(conv._id);
+      if (String(activeConvIdRef.current) !== String(conv._id)) return;
       setMessages(res.data || []);
       setConversations((prev) =>
         prev.map((c) => (c._id === conv._id ? { ...c, unreadCount: 0 } : c))
       );
       window.dispatchEvent(new Event('chat:unread-refresh'));
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to open conversation');
+      if (String(activeConvIdRef.current) === String(conv._id)) {
+        setError(err.response?.data?.message || 'Failed to open conversation');
+      }
     } finally {
-      setLoadingMessages(false);
+      if (String(activeConvIdRef.current) === String(conv._id)) {
+        setLoadingMessages(false);
+      }
     }
   };
 

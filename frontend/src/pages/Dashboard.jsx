@@ -1,8 +1,43 @@
 import React, { useState, useEffect } from 'react';
-import { Users, Building2, CheckCircle2, Clock, TrendingUp, AlertCircle, LogIn, LogOut } from 'lucide-react';
+import {
+  Users,
+  Building2,
+  CheckCircle2,
+  Clock,
+  TrendingUp,
+  TrendingDown,
+  AlertCircle,
+  IndianRupee,
+  Wallet,
+  Receipt,
+} from 'lucide-react';
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+} from 'recharts';
 import StatCard from '../components/StatCard';
-import { aiAPI } from '../services/api';
+import { aiAPI, financeAPI } from '../services/api';
 import { formatCurrency } from '../utils/formatters';
+
+const getCurrentIndiaMonth = () =>
+  new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+  }).format(new Date());
+
+// Format currency with an explicit leading minus sign for losses
+const formatSignedCurrency = (amount) => {
+  const num = Number(amount || 0);
+  if (num < 0) return `-${formatCurrency(Math.abs(num))}`;
+  return formatCurrency(num);
+};
 
 const initialStats = {
   totalEmployees: 0,
@@ -21,6 +56,26 @@ export default function Dashboard() {
   const [topPromotionCandidates, setTopPromotionCandidates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [financeMonth, setFinanceMonth] = useState(getCurrentIndiaMonth());
+  const [finance, setFinance] = useState(null);
+  const [financeLoading, setFinanceLoading] = useState(true);
+  const [financeError, setFinanceError] = useState(null);
+
+  useEffect(() => {
+    const fetchFinanceSummary = async () => {
+      try {
+        setFinanceLoading(true);
+        const res = await financeAPI.getSummary(financeMonth || 'all');
+        setFinance(res.data);
+        setFinanceError(null);
+      } catch (err) {
+        setFinanceError(err.response?.data?.message || 'Failed to load finance summary');
+      } finally {
+        setFinanceLoading(false);
+      }
+    };
+    fetchFinanceSummary();
+  }, [financeMonth]);
 
   useEffect(() => {
     const fetchDashboardSummary = async () => {
@@ -134,6 +189,192 @@ export default function Dashboard() {
           value={stats.pendingLeaves}
           color="orange"
         />
+      </div>
+
+      {/* Finance Summary (Admin Only — Cashflow Based) */}
+      <div className="bg-white rounded-xl shadow-md border border-gray-100 p-5 sm:p-6 mb-8">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+          <div>
+            <h2 className="text-lg sm:text-xl font-bold text-gray-800 flex items-center gap-2">
+              <IndianRupee size={22} className="text-renvora-blue" />
+              Finance Summary
+            </h2>
+            <p className="text-xs text-gray-500 mt-0.5">
+              Calculated on the server by actual payment / received date (pending amounts excluded from Net Profit)
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="month"
+              value={financeMonth === 'all' ? '' : financeMonth}
+              onChange={(e) => setFinanceMonth(e.target.value || 'all')}
+              className="px-3 py-1.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-renvora-blue"
+            />
+            <button
+              type="button"
+              onClick={() => setFinanceMonth('all')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                financeMonth === 'all'
+                  ? 'bg-renvora-blue text-white border-renvora-blue'
+                  : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
+              }`}
+            >
+              All Months
+            </button>
+          </div>
+        </div>
+
+        {financeError && (
+          <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700">
+            {financeError}
+          </div>
+        )}
+
+        {financeLoading && !finance ? (
+          <div className="py-10 text-center text-sm text-gray-400">Loading finance summary...</div>
+        ) : finance ? (
+          <div className="space-y-5">
+            {/* Primary Cashflow KPIs */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+              <div className="bg-green-50 border border-green-200 rounded-xl p-4">
+                <p className="text-xs font-semibold text-green-700">Total Revenue</p>
+                <p className="text-xl font-bold text-green-800 mt-1">
+                  {formatCurrency(finance.totalRevenue)}
+                </p>
+                <p className="text-[11px] text-green-600 mt-0.5">Project payments received</p>
+              </div>
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-4">
+                <p className="text-xs font-semibold text-slate-600 flex items-center gap-1">
+                  <Wallet size={12} /> Salaries Paid
+                </p>
+                <p className="text-xl font-bold text-slate-800 mt-1">
+                  {formatCurrency(finance.salariesPaid)}
+                </p>
+                <p className="text-[11px] text-slate-500 mt-0.5">From Payments</p>
+              </div>
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-4">
+                <p className="text-xs font-semibold text-slate-600 flex items-center gap-1">
+                  <Receipt size={12} /> Other Expenses
+                </p>
+                <p className="text-xl font-bold text-slate-800 mt-1">
+                  {formatCurrency(finance.otherExpenses)}
+                </p>
+                <p className="text-[11px] text-slate-500 mt-0.5">Paid expenses</p>
+              </div>
+              <div className="bg-orange-50 border border-orange-200 rounded-xl p-4">
+                <p className="text-xs font-semibold text-orange-700">Total Outflow</p>
+                <p className="text-xl font-bold text-orange-800 mt-1">
+                  {formatCurrency(finance.totalOutflow)}
+                </p>
+                <p className="text-[11px] text-orange-600 mt-0.5">Salaries + Expenses</p>
+              </div>
+              <div
+                className={`rounded-xl p-4 border ${
+                  finance.netProfit < 0
+                    ? 'bg-red-50 border-red-200'
+                    : 'bg-blue-50 border-blue-200'
+                }`}
+              >
+                <p
+                  className={`text-xs font-semibold flex items-center gap-1 ${
+                    finance.netProfit < 0 ? 'text-red-700' : 'text-renvora-blue'
+                  }`}
+                >
+                  {finance.netProfit < 0 ? <TrendingDown size={13} /> : <TrendingUp size={13} />}
+                  Net {finance.netProfit < 0 ? 'Loss' : 'Profit'}
+                </p>
+                <p
+                  className={`text-xl font-bold mt-1 ${
+                    finance.netProfit < 0 ? 'text-red-700' : 'text-renvora-deep'
+                  }`}
+                >
+                  {formatSignedCurrency(finance.netProfit)}
+                </p>
+                <p
+                  className={`text-[11px] mt-0.5 ${
+                    finance.netProfit < 0 ? 'text-red-600' : 'text-blue-700/80'
+                  }`}
+                >
+                  Revenue - Outflow
+                </p>
+              </div>
+            </div>
+
+            {/* Pending / Unreceived Row (Never Included in Revenue or Net Profit) */}
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 mb-2">
+                Pending &amp; Receivable (Not Included in Revenue or Net Profit)
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="border border-blue-100 bg-blue-50/40 rounded-lg px-3.5 py-2.5 flex items-center justify-between">
+                  <span className="text-xs font-medium text-gray-600">Project Outstanding</span>
+                  <span className="text-sm font-bold text-renvora-blue">
+                    {formatCurrency(finance.pending?.projectOutstanding || 0)}
+                  </span>
+                </div>
+                <div className="border border-red-100 bg-red-50/50 rounded-lg px-3.5 py-2.5 flex items-center justify-between">
+                  <span className="text-xs font-medium text-gray-600">Project Overdue</span>
+                  <span className="text-sm font-bold text-red-700">
+                    {formatCurrency(finance.pending?.projectOverdue || 0)}
+                  </span>
+                </div>
+                <div className="border border-amber-100 bg-amber-50/50 rounded-lg px-3.5 py-2.5 flex items-center justify-between">
+                  <span className="text-xs font-medium text-gray-600">Pending Salaries</span>
+                  <span className="text-sm font-bold text-amber-800">
+                    {formatCurrency(finance.pending?.salaries || 0)}
+                  </span>
+                </div>
+                <div className="border border-amber-100 bg-amber-50/50 rounded-lg px-3.5 py-2.5 flex items-center justify-between">
+                  <span className="text-xs font-medium text-gray-600">Pending Expenses</span>
+                  <span className="text-sm font-bold text-amber-800">
+                    {formatCurrency(finance.pending?.expenses || 0)}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Revenue vs Total Outflow Monthly Chart */}
+            <div className="pt-2">
+              <h3 className="text-sm font-bold text-gray-800 mb-3">
+                Monthly Revenue vs Total Outflow
+              </h3>
+              {finance.monthlySeries?.length > 0 ? (
+                <div className="h-64 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart
+                      data={finance.monthlySeries}
+                      margin={{ top: 8, right: 16, left: 8, bottom: 4 }}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+                      <XAxis dataKey="label" tick={{ fontSize: 12 }} />
+                      <YAxis
+                        tick={{ fontSize: 11 }}
+                        tickFormatter={(val) =>
+                          val >= 1000 ? `₹${(val / 1000).toFixed(0)}k` : `₹${val}`
+                        }
+                      />
+                      <Tooltip
+                        formatter={(value, name) => [formatCurrency(Number(value || 0)), name]}
+                      />
+                      <Legend />
+                      <Bar dataKey="revenue" name="Revenue" fill="#16a34a" radius={[4, 4, 0, 0]} />
+                      <Bar
+                        dataKey="totalOutflow"
+                        name="Total Outflow"
+                        fill="#ea580c"
+                        radius={[4, 4, 0, 0]}
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              ) : (
+                <div className="h-36 flex items-center justify-center bg-gray-50 rounded-lg text-sm text-gray-500">
+                  No recorded payments or expenses yet.
+                </div>
+              )}
+            </div>
+          </div>
+        ) : null}
       </div>
 
       {/* Additional Stats Row */}

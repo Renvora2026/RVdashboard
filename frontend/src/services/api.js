@@ -146,6 +146,40 @@ export const paymentAPI = {
   delete: (id) => apiClient.delete(`/payments/${id}`),
 };
 
+// ========== EXPENSE API CALLS (ADMIN ONLY) ==========
+export const expenseAPI = {
+  getAll: (params) => apiClient.get('/expenses', { params }),
+  create: (formData) =>
+    apiClient.post('/expenses', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }),
+  update: (id, formData) =>
+    apiClient.put(`/expenses/${id}`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }),
+  delete: (id) => apiClient.delete(`/expenses/${id}`),
+  downloadReceipt: (id, inline = false) =>
+    apiClient.get(`/expenses/${id}/receipt${inline ? '?inline=1' : ''}`, { responseType: 'blob' }),
+};
+
+// ========== PROJECT PAYMENTS API CALLS (ADMIN ONLY) ==========
+export const projectPaymentAPI = {
+  getAll: (params) => apiClient.get('/project-payments', { params }),
+  getByProject: (projectId) => apiClient.get(`/project-payments/${projectId}`),
+  saveSchedule: (projectId, data) =>
+    apiClient.put(`/project-payments/${projectId}/schedule`, data),
+  recordPayment: (projectId, data) =>
+    apiClient.post(`/project-payments/${projectId}/payments`, data),
+  updatePayment: (paymentId, data) =>
+    apiClient.put(`/project-payments/payments/${paymentId}`, data),
+  deletePayment: (paymentId) => apiClient.delete(`/project-payments/payments/${paymentId}`),
+};
+
+// ========== FINANCE SUMMARY API CALLS (ADMIN ONLY) ==========
+export const financeAPI = {
+  getSummary: (month) => apiClient.get('/finance/summary', { params: { month } }),
+};
+
 // ========== PRIVATE CHAT API CALLS ==========
 export const chatAPI = {
   getUsers: () => apiClient.get('/chat/users'),

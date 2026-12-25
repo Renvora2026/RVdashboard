@@ -20,7 +20,19 @@ import { useAuth } from '../context/AuthContext';
 import { FormattedText } from '../utils/linkify';
 
 const STATUS_OPTIONS = ['Todo', 'In Progress', 'Review', 'Done'];
+const STATUS_ORDER = {
+  Todo: 0,
+  'In Progress': 1,
+  Review: 2,
+  Done: 3,
+};
 const PRIORITY_OPTIONS = ['Low', 'Medium', 'High', 'Urgent'];
+
+const getAvailableStatuses = (currentStatus, isAdmin) => {
+  if (isAdmin) return STATUS_OPTIONS;
+  const minOrder = STATUS_ORDER[currentStatus] ?? 0;
+  return STATUS_OPTIONS.filter((opt) => STATUS_ORDER[opt] >= minOrder);
+};
 
 const statusBadge = (status) => {
   switch (status) {
@@ -81,6 +93,7 @@ export default function Tasks() {
   const [createPreset, setCreatePreset] = useState(null);
   const [editingTask, setEditingTask] = useState(null);
   const [viewingTask, setViewingTask] = useState(null);
+  const [completingTask, setCompletingTask] = useState(null);
 
   useEffect(() => {
     const loadData = async () => {
@@ -165,6 +178,14 @@ export default function Tasks() {
   };
 
   const handleQuickStatusChange = async (taskId, nextStatus) => {
+    // Require the implemented solution before marking any task as Done
+    if (nextStatus === 'Done') {
+      const target = tasks.find((t) => t._id === taskId);
+      if (target) {
+        setCompletingTask(target);
+      }
+      return;
+    }
     try {
       const res = await taskAPI.update(taskId, { status: nextStatus });
       setTasks((prev) => prev.map((t) => (t._id === taskId ? res.data : t)));
@@ -566,7 +587,7 @@ export default function Tasks() {
                           </span>
                         </td>
                         <td className="px-5 py-4 text-sm">
-                          {statusEditable ? (
+                          {statusEditable && (isAdmin || task.status !== 'Done') ? (
                             <select
                               value={task.status}
                               onChange={(e) => handleQuickStatusChange(task._id, e.target.value)}
@@ -574,7 +595,7 @@ export default function Tasks() {
                                 task.status
                               )}`}
                             >
-                              {STATUS_OPTIONS.map((opt) => (
+                              {getAvailableStatuses(task.status, isAdmin).map((opt) => (
                                 <option key={opt} value={opt}>
                                   {opt}
                                 </option>
@@ -585,6 +606,11 @@ export default function Tasks() {
                               className={`px-2.5 py-1 rounded-full text-xs font-semibold ${statusBadge(
                                 task.status
                               )}`}
+                              title={
+                                !isAdmin && task.status === 'Done'
+                                  ? 'Completed — only an Admin can reopen this task'
+                                  : undefined
+                              }
                             >
                               {task.status}
                             </span>
@@ -688,6 +714,21 @@ export default function Tasks() {
                 )}
               </div>
             </div>
+
+            {(viewingTask.solution || viewingTask.status === 'Done') && (
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-green-700 mb-1.5">
+                  Solution Implemented
+                </p>
+                <div className="p-4 bg-green-50 border border-green-200 rounded-lg text-gray-800 max-h-72 overflow-y-auto">
+                  {viewingTask.solution ? (
+                    <FormattedText text={viewingTask.solution} />
+                  ) : (
+                    <p className="text-green-700/70 italic">No solution summary recorded.</p>
+                  )}
+                </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-gray-50 p-4 rounded-lg">
               <div>
@@ -801,6 +842,7 @@ export default function Tasks() {
             projects={projects}
             assignees={assignees}
             canEditAll
+            isAdmin={isAdmin}
             onClose={() => setCreatePreset(null)}
             onSuccess={(created) => {
               setTasks((prev) => [created, ...prev]);
@@ -824,6 +866,7 @@ export default function Tasks() {
             projects={projects}
             assignees={assignees}
             canEditAll={canEditAllFields(editingTask)}
+            isAdmin={isAdmin}
             onClose={() => setEditingTask(null)}
             onSuccess={(updated) => {
               setTasks((prev) => prev.map((t) => (t._id === updated._id ? updated : t)));
@@ -832,15 +875,132 @@ export default function Tasks() {
           />
         )}
       </Modal>
+      {/* Complete Task (Mandatory Solution) Modal */}
+      <Modal
+        isOpen={Boolean(completingTask)}
+        onClose={() => setCompletingTask(null)}
+        title="Mark Task as Done — Solution Implemented"
+      >
+        {completingTask && (
+          <CompleteTaskForm
+            task={completingTask}
+            onClose={() => setCompletingTask(null)}
+            onSuccess={(updated) => {
+              setTasks((prev) => prev.map((t) => (t._id === updated._id ? updated : t)));
+              setCompletingTask(null);
+            }}
+          />
+        )}
+      </Modal>
     </div>
   );
 }
 
-function TaskForm({ task, initialPreset, projects, assignees, canEditAll, onClose, onSuccess }) {
+function CompleteTaskForm({ task, onClose, onSuccess }) {
+  const [solution, setSolution] = useState(task?.solution || '');
+  const [loggedHours, setLoggedHours] = useState(task?.loggedHours ?? 0);
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    const trimmed = solution.trim();
+    if (!trimmed) {
+      setError('Please describe the solution you implemented before marking this task as Done.');
+      return;
+    }
+    try {
+      setSubmitting(true);
+      setError('');
+      const res = await taskAPI.update(task._id, {
+        status: 'Done',
+        solution: trimmed,
+        loggedHours: Math.max(0, Number(loggedHours) || 0),
+      });
+      onSuccess(res.data);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to complete task');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-4">
+      {error && (
+        <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
+          {error}
+        </div>
+      )}
+
+      <div className="bg-gray-50 p-3 rounded-lg border border-gray-200">
+        <p className="text-sm font-semibold text-gray-800">{task?.title}</p>
+        {task?.project?.name && (
+          <p className="text-xs font-medium text-renvora-blue mt-0.5">
+            Project: {task.project.name}
+          </p>
+        )}
+      </div>
+
+      <div>
+        <label className="block text-sm font-medium text-gray-700 mb-1">
+          Solution Implemented <span className="text-red-500">*</span>
+        </label>
+        <textarea
+          rows={5}
+          value={solution}
+          onChange={(e) => {
+            setSolution(e.target.value);
+            if (error) setError('');
+          }}
+          placeholder="Explain the solution you implemented, files/changes made, links, or verification steps..."
+          className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-renvora-blue"
+          autoFocus
+          required
+        />
+        <p className="text-xs text-gray-500 mt-1">
+          Required before marking as Done. Visible inside the View task details modal.
+        </p>
+      </div>
+
+      <div>
+        <label className="block text-sm font-medium text-gray-700 mb-1">Logged Hours</label>
+        <input
+          type="number"
+          min="0"
+          step="0.5"
+          value={loggedHours}
+          onChange={(e) => setLoggedHours(e.target.value)}
+          className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-renvora-blue"
+        />
+      </div>
+
+      <div className="flex justify-end gap-3 pt-2">
+        <button
+          type="button"
+          onClick={onClose}
+          className="px-4 py-2 border border-gray-300 rounded-lg text-gray-700 font-medium hover:bg-gray-50"
+        >
+          Cancel
+        </button>
+        <button
+          type="submit"
+          disabled={submitting}
+          className="px-4 py-2 bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white font-medium rounded-lg"
+        >
+          {submitting ? 'Completing...' : 'Mark as Done'}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function TaskForm({ task, initialPreset, projects, assignees, canEditAll, isAdmin, onClose, onSuccess }) {
   const [formData, setFormData] = useState({
     projectId: task ? task.projectId || '' : initialPreset?.projectId || '',
     title: task?.title || '',
     description: task?.description || '',
+    solution: task?.solution || '',
     assigneeKey: task ? getAssigneeKey(task.assignedTo) : initialPreset?.assigneeKey || '',
     priority: task?.priority || 'Medium',
     status: task?.status || 'Todo',
@@ -870,13 +1030,21 @@ function TaskForm({ task, initialPreset, projects, assignees, canEditAll, onClos
       setError('Task title and assignee are required');
       return;
     }
+    if (formData.status === 'Done' && !formData.solution.trim()) {
+      setError('Please describe the solution you implemented before marking this task as Done.');
+      return;
+    }
 
     setSubmitting(true);
     setError('');
     try {
       const payload = canEditAll
-        ? formData
-        : { status: formData.status, loggedHours: Number(formData.loggedHours) || 0 };
+        ? { ...formData, solution: formData.solution.trim() }
+        : {
+            status: formData.status,
+            loggedHours: Number(formData.loggedHours) || 0,
+            solution: formData.solution.trim(),
+          };
 
       const res = task
         ? await taskAPI.update(task._id, payload)
@@ -1036,14 +1204,20 @@ function TaskForm({ task, initialPreset, projects, assignees, canEditAll, onClos
           <select
             value={formData.status}
             onChange={(e) => setFormData((p) => ({ ...p, status: e.target.value }))}
-            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-renvora-blue"
+            disabled={Boolean(task && !isAdmin && task.status === 'Done')}
+            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-renvora-blue disabled:bg-gray-100 disabled:text-gray-500"
           >
-            {STATUS_OPTIONS.map((opt) => (
+            {(task ? getAvailableStatuses(task.status, isAdmin) : STATUS_OPTIONS).map((opt) => (
               <option key={opt} value={opt}>
                 {opt}
               </option>
             ))}
           </select>
+          {task && !isAdmin && task.status === 'Done' && (
+            <p className="text-xs text-gray-500 mt-1">
+              Task is completed. Only an Admin can move it back to an earlier stage.
+            </p>
+          )}
         </div>
 
         <div>
@@ -1058,6 +1232,31 @@ function TaskForm({ task, initialPreset, projects, assignees, canEditAll, onClos
           />
         </div>
       </div>
+
+      {(formData.status === 'Done' || formData.solution) && (
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1">
+            Solution Implemented{' '}
+            {formData.status === 'Done' && <span className="text-red-500">*</span>}
+          </label>
+          <textarea
+            rows={4}
+            value={formData.solution}
+            onChange={(e) => {
+              setFormData((p) => ({ ...p, solution: e.target.value }));
+              if (error) setError('');
+            }}
+            placeholder="Describe the solution you implemented for this task..."
+            required={formData.status === 'Done'}
+            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-renvora-blue"
+          />
+          {formData.status === 'Done' && (
+            <p className="text-xs text-gray-500 mt-1">
+              Compulsory when marking a task as Done. Visible in the View details modal.
+            </p>
+          )}
+        </div>
+      )}
 
       <div className="flex justify-end gap-3 pt-4">
         <button

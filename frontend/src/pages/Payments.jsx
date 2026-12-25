@@ -24,6 +24,14 @@ const getCurrentIndiaMonth = () =>
     month: '2-digit',
   }).format(new Date());
 
+const getTodayIndiaDate = () =>
+  new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+
 export default function Payments() {
   const [payments, setPayments] = useState([]);
   const [summary, setSummary] = useState({
@@ -39,6 +47,7 @@ export default function Payments() {
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [message, setMessage] = useState('');
+  const [warnings, setWarnings] = useState([]);
   const [error, setError] = useState(null);
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [editingPayment, setEditingPayment] = useState(null);
@@ -94,9 +103,11 @@ export default function Payments() {
     try {
       setGenerating(true);
       setMessage('');
+      setWarnings([]);
       setError(null);
       const res = await paymentAPI.generate({ paymentMonth: selectedMonth });
       setMessage(res.data?.message || 'Monthly payroll generated');
+      setWarnings(Array.isArray(res.data?.warnings) ? res.data.warnings : []);
       await fetchPayments(selectedMonth, statusFilter);
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to generate monthly payroll');
@@ -107,7 +118,10 @@ export default function Payments() {
 
   const handleMarkPaid = async (payment) => {
     try {
-      await paymentAPI.update(payment._id, { status: 'Paid' });
+      await paymentAPI.update(payment._id, {
+        status: 'Paid',
+        paymentDate: getTodayIndiaDate(),
+      });
       await fetchPayments(selectedMonth, statusFilter);
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to mark payment as Paid');
@@ -185,6 +199,19 @@ export default function Payments() {
       {message && (
         <div className="mb-4 p-4 bg-green-50 border border-green-200 rounded-lg text-sm text-green-800">
           {message}
+        </div>
+      )}
+      {warnings.length > 0 && (
+        <div className="mb-4 p-4 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800 space-y-1">
+          <p className="font-semibold flex items-center gap-2">
+            <AlertCircle size={16} />
+            Missing Salary Warning ({warnings.length})
+          </p>
+          <ul className="list-disc pl-5 text-xs space-y-0.5">
+            {warnings.map((w, idx) => (
+              <li key={idx}>{w}</li>
+            ))}
+          </ul>
         </div>
       )}
       {error && (
@@ -688,11 +715,14 @@ function PaymentForm({ payment, employees, defaultMonth, onClose, onSuccess }) {
           </select>
         </div>
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Payment Date</label>
+          <label className="block text-sm font-medium text-gray-700 mb-1">
+            Payment Date{formData.status === 'Paid' ? ' *' : ''}
+          </label>
           <input
             type="date"
             value={formData.paymentDate}
             onChange={(e) => setFormData((p) => ({ ...p, paymentDate: e.target.value }))}
+            required={formData.status === 'Paid'}
             className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-renvora-blue"
           />
         </div>

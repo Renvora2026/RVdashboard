@@ -29,12 +29,21 @@ import {
   Pencil,
   Trash2,
   Ban,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import Modal from '../components/Modal';
 import SquareAvatar from '../components/SquareAvatar';
 import GroupInfoPanel from '../components/GroupInfoPanel';
 import { chatAPI, SOCKET_URL } from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import {
+  isSoundEnabled,
+  setSoundEnabled,
+  unlockNotificationSound,
+  playNotificationBeep,
+  playChatMessageBeep,
+} from '../utils/notificationSound';
 
 const formatBytes = (bytes) => {
   if (!bytes) return '0 B';
@@ -481,6 +490,23 @@ export default function Messages() {
   const [editingBody, setEditingBody] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
+  const [soundOn, setSoundOn] = useState(() => isSoundEnabled());
+
+  useEffect(() => {
+    unlockNotificationSound();
+    const handleSoundSync = (e) => setSoundOn(Boolean(e.detail));
+    window.addEventListener('renvora:sound-changed', handleSoundSync);
+    return () => window.removeEventListener('renvora:sound-changed', handleSoundSync);
+  }, []);
+
+  const handleToggleSound = () => {
+    const next = !soundOn;
+    setSoundOn(next);
+    setSoundEnabled(next);
+    if (next) {
+      playNotificationBeep('message', { force: true });
+    }
+  };
 
   useEffect(() => {
     const timer = setInterval(() => setNowTick(Date.now()), 30000);
@@ -689,13 +715,18 @@ export default function Messages() {
 
     socket.on('chat:message', (msg) => {
       const isCurrentThread = String(msg.conversationId) === String(activeConvIdRef.current);
+      const isFromOther = String(msg.senderId) !== String(user?.id);
+
+      if (isFromOther) {
+        playChatMessageBeep(msg);
+      }
 
       if (isCurrentThread) {
         setMessages((prev) => {
           if (prev.some((m) => m._id === msg._id)) return prev;
           return [...prev, msg];
         });
-        if (String(msg.senderId) !== String(user?.id)) {
+        if (isFromOther) {
           chatAPI.markRead(msg.conversationId).then(() => {
             window.dispatchEvent(new Event('chat:unread-refresh'));
           });
@@ -980,14 +1011,29 @@ export default function Messages() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setIsGroupModalOpen(true)}
-          className="flex items-center gap-2 bg-renvora-blue hover:bg-renvora-deep text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors shadow-sm self-start sm:self-auto"
-        >
-          <Plus size={16} />
-          New Group
-        </button>
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={handleToggleSound}
+            className={`flex items-center gap-1.5 text-sm font-medium px-3 py-2 rounded-lg border transition-colors ${
+              soundOn
+                ? 'bg-white border-gray-200 text-renvora-blue hover:bg-blue-50'
+                : 'bg-gray-50 border-gray-200 text-gray-500 hover:bg-gray-100'
+            }`}
+            title={soundOn ? 'Chat sound ON (click to mute)' : 'Chat sound muted (click to turn ON)'}
+          >
+            {soundOn ? <Volume2 size={16} /> : <VolumeX size={16} />}
+            <span className="hidden sm:inline">{soundOn ? 'Sound On' : 'Muted'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsGroupModalOpen(true)}
+            className="flex items-center gap-2 bg-renvora-blue hover:bg-renvora-deep text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors shadow-sm"
+          >
+            <Plus size={16} />
+            New Group
+          </button>
+        </div>
       </div>
 
       {error && (

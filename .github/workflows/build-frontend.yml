@@ -9,7 +9,87 @@ permissions:
   contents: write
 
 jobs:
+  test:
+    name: Run Backend & Playwright Tests
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci_test_root_password
+          MYSQL_DATABASE: employee_management_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pci_test_root_password --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      MYSQL_HOST: 127.0.0.1
+      MYSQL_PORT: '3306'
+      MYSQL_USER: root
+      MYSQL_PASSWORD: ci_test_root_password
+      MYSQL_DATABASE: employee_management_test
+      MYSQL_SSL: 'false'
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            backend/package-lock.json
+            frontend/package-lock.json
+
+      - name: Install dependencies (root, backend, frontend)
+        run: |
+          npm ci
+          npm --prefix backend ci
+          npm --prefix frontend ci
+
+      - name: Run backend test suite
+        run: node --test --test-reporter=spec tests/backend.test.mjs
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Playwright E2E tests
+        env:
+          TEST_PORT: '5055'
+          TEST_API_URL: http://127.0.0.1:5055
+          TEST_APP_URL: http://127.0.0.1:3055
+          VITE_API_URL: http://127.0.0.1:5055/api
+          VITE_SOCKET_URL: http://127.0.0.1:5055
+        run: |
+          set -e
+          node tests/testServer.mjs > /tmp/test-api.log 2>&1 &
+          API_PID=$!
+          npm --prefix frontend run dev -- --port 3055 --host 127.0.0.1 --strictPort > /tmp/test-web.log 2>&1 &
+          WEB_PID=$!
+          trap 'kill $API_PID $WEB_PID 2>/dev/null || true' EXIT
+
+          for i in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:5055/api/health > /dev/null && curl -sf http://127.0.0.1:3055/ > /dev/null; then
+              break
+            fi
+            if [ "$i" -eq 60 ]; then
+              echo "Test servers failed to start in time."
+              cat /tmp/test-api.log || true
+              cat /tmp/test-web.log || true
+              exit 1
+            fi
+            sleep 1
+          done
+
+          npx playwright test --workers=1 --reporter=list tests/e2e.spec.mjs
+
   build-and-deploy:
+    needs: test
     runs-on: ubuntu-latest
     env:
       FTP_SERVER: ${{ secrets.FTP_SERVER }}

@@ -10,6 +10,8 @@ import Leaves from './pages/Leaves';
 import Tasks from './pages/Tasks';
 import Projects from './pages/Projects';
 import Payments from './pages/Payments';
+import Expenses from './pages/Expenses';
+import ProjectPayments from './pages/ProjectPayments';
 import Messages from './pages/Messages';
 import Settings from './pages/Settings';
 import PromotionRecommendations from './pages/PromotionRecommendations';
@@ -87,6 +89,8 @@ function ProtectedLayout() {
               <Route path="/projects" element={<Projects />} />
               <Route path="/tasks" element={<Tasks />} />
               <Route path="/payments" element={<Payments />} />
+              <Route path="/expenses" element={<Expenses />} />
+              <Route path="/project-payments" element={<ProjectPayments />} />
               <Route path="/leaves" element={<Leaves />} />
               <Route path="/messages" element={<Messages />} />
               <Route path="/promotion-recommendations" element={<PromotionRecommendations />} />

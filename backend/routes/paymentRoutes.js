@@ -3,19 +3,23 @@ import { query } from '../config/db.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
 import { compareEmployeeCodes } from '../utils/sorting.js';
 import { notifyEmployee } from '../utils/notifications.js';
+import {
+  toPaise,
+  fromPaise,
+  paiseToDecimalString,
+  isNonNegativeAmount,
+  getIndiaDateString,
+  normalizeDateString,
+} from '../utils/money.js';
 
 const router = express.Router();
 
 const VALID_METHODS = ['Bank Transfer', 'UPI', 'Cash', 'Cheque'];
 const VALID_STATUSES = ['Pending', 'Paid'];
 
-const getIndiaDateString = () =>
-  new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Kolkata',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date());
+// Compute Net Payable in integer paise so it is exact and never negative
+const computeNetPaise = (basePaise, bonusPaise, deductPaise) =>
+  Math.max(0, basePaise + bonusPaise - deductPaise);
 
 const mapPayment = (row) => ({
   _id: String(row.id),
@@ -82,32 +86,44 @@ router.get('/', authenticate, requireRole('admin'), async (req, res) => {
     });
 
     const payments = rows.map(mapPayment);
-    const summary = payments.reduce(
-      (acc, p) => {
-        acc.totalBase += p.baseSalary;
-        acc.totalBonus += p.bonus;
-        acc.totalDeductions += p.deductions;
-        acc.totalNet += p.netAmount;
-        if (p.status === 'Paid') {
-          acc.paidAmount += p.netAmount;
-          acc.paidCount += 1;
-        } else {
-          acc.pendingAmount += p.netAmount;
-          acc.pendingCount += 1;
-        }
-        return acc;
-      },
-      {
-        totalBase: 0,
-        totalBonus: 0,
-        totalDeductions: 0,
-        totalNet: 0,
-        paidAmount: 0,
-        pendingAmount: 0,
-        paidCount: 0,
-        pendingCount: 0,
+    // Calculate payroll summary strictly in integer paise
+    let totalBasePaise = 0;
+    let totalBonusPaise = 0;
+    let totalDeductionsPaise = 0;
+    let totalNetPaise = 0;
+    let paidPaise = 0;
+    let pendingPaise = 0;
+    let paidCount = 0;
+    let pendingCount = 0;
+
+    for (const p of payments) {
+      const baseP = toPaise(p.baseSalary);
+      const bonusP = toPaise(p.bonus);
+      const dedP = toPaise(p.deductions);
+      const netP = toPaise(p.netAmount);
+      totalBasePaise += baseP;
+      totalBonusPaise += bonusP;
+      totalDeductionsPaise += dedP;
+      totalNetPaise += netP;
+      if (p.status === 'Paid') {
+        paidPaise += netP;
+        paidCount += 1;
+      } else {
+        pendingPaise += netP;
+        pendingCount += 1;
       }
-    );
+    }
+
+    const summary = {
+      totalBase: fromPaise(totalBasePaise),
+      totalBonus: fromPaise(totalBonusPaise),
+      totalDeductions: fromPaise(totalDeductionsPaise),
+      totalNet: fromPaise(totalNetPaise),
+      paidAmount: fromPaise(paidPaise),
+      pendingAmount: fromPaise(pendingPaise),
+      paidCount,
+      pendingCount,
+    };
 
     res.status(200).json({ payments, summary });
   } catch (error) {
@@ -123,23 +139,44 @@ router.post('/generate', authenticate, requireRole('admin'), async (req, res) =>
       return res.status(400).json({ message: 'Valid paymentMonth (YYYY-MM) is required' });
     }
 
-    const activeEmployees = await query("SELECT id, salary FROM employees WHERE status = 'active'");
+    const activeEmployees = await query(
+      "SELECT id, employee_code, name, salary FROM employees WHERE status = 'active'"
+    );
     let createdCount = 0;
+    let skippedCount = 0;
+    const warnings = [];
 
     for (const emp of activeEmployees) {
       const existing = await query(
         'SELECT id FROM monthly_payments WHERE employee_id = ? AND payment_month = ? LIMIT 1',
         [emp.id, paymentMonth]
       );
-      if (!existing.length) {
-        const base = Number(emp.salary || 0);
-        await query(
-          `INSERT INTO monthly_payments (employee_id, payment_month, base_salary, bonus, deductions, net_amount, status)
-           VALUES (?, ?, ?, 0, 0, ?, 'Pending')`,
-          [emp.id, paymentMonth, base, base]
-        );
-        createdCount += 1;
+      if (existing.length) {
+        skippedCount += 1;
+        continue;
       }
+
+      const rawSalary = emp.salary;
+      const basePaise = toPaise(rawSalary);
+      const safeBasePaise = Number.isFinite(basePaise) && basePaise >= 0 ? basePaise : 0;
+
+      // Warn and skip if the active employee profile has no salary set (or 0) — never insert a silent 0 entry
+      if (rawSalary === null || rawSalary === undefined || rawSalary === '' || safeBasePaise === 0) {
+        warnings.push(
+          `${emp.employee_code ? `${emp.employee_code} · ` : ''}${emp.name} has no salary set in their profile — skipped.`
+        );
+        skippedCount += 1;
+        continue;
+      }
+
+      const baseStr = paiseToDecimalString(safeBasePaise);
+      const insertRes = await query(
+        `INSERT IGNORE INTO monthly_payments (employee_id, payment_month, base_salary, bonus, deductions, net_amount, status)
+         VALUES (?, ?, ?, 0.00, 0.00, ?, 'Pending')`,
+        [emp.id, paymentMonth, baseStr, baseStr]
+      );
+      if (insertRes.affectedRows > 0) createdCount += 1;
+      else skippedCount += 1;
     }
 
     const rows = await query(
@@ -148,8 +185,12 @@ router.post('/generate', authenticate, requireRole('admin'), async (req, res) =>
     );
     rows.sort((a, b) => compareEmployeeCodes(a.emp_code, b.emp_code, a.emp_name, b.emp_name));
     res.status(201).json({
-      message: `Generated ${createdCount} payroll record(s) for ${paymentMonth}`,
+      message: `Generated ${createdCount} payroll record(s) for ${paymentMonth}${
+        skippedCount ? ` (${skippedCount} already existed and were kept unchanged)` : ''
+      }.`,
       createdCount,
+      skippedCount,
+      warnings,
       payments: rows.map(mapPayment),
     });
   } catch (error) {
@@ -188,12 +229,30 @@ router.post('/', authenticate, requireRole('admin'), async (req, res) => {
       return res.status(404).json({ message: 'Employee not found' });
     }
 
-    const base = baseSalary !== undefined ? Number(baseSalary) : Number(empRows[0].salary || 0);
-    const bonusNum = Number(bonus) || 0;
-    const deductNum = Number(deductions) || 0;
-    const netAmount = Math.max(0, base + bonusNum - deductNum);
-    const resolvedDate =
-      status === 'Paid' ? paymentDate || getIndiaDateString() : paymentDate || null;
+    const baseInput = baseSalary !== undefined ? baseSalary : empRows[0].salary || 0;
+    if (!isNonNegativeAmount(baseInput) || !isNonNegativeAmount(bonus) || !isNonNegativeAmount(deductions)) {
+      return res.status(400).json({ message: 'Base salary, bonus, and deductions must be non-negative amounts' });
+    }
+
+    const basePaise = toPaise(baseInput);
+    const bonusPaise = toPaise(bonus);
+    const deductPaise = toPaise(deductions);
+    if (deductPaise > basePaise + bonusPaise) {
+      return res.status(400).json({
+        message: 'Deductions cannot exceed Base Salary + Bonus.',
+      });
+    }
+    const netPaise = computeNetPaise(basePaise, bonusPaise, deductPaise);
+
+    let resolvedDate = null;
+    if (status === 'Paid') {
+      resolvedDate = normalizeDateString(paymentDate);
+      if (!resolvedDate) {
+        return res.status(400).json({
+          message: 'Payment date is required when status is Paid.',
+        });
+      }
+    }
 
     const result = await query(
       `INSERT INTO monthly_payments
@@ -202,10 +261,10 @@ router.post('/', authenticate, requireRole('admin'), async (req, res) => {
       [
         employeeId,
         paymentMonth,
-        base,
-        bonusNum,
-        deductNum,
-        netAmount,
+        paiseToDecimalString(basePaise),
+        paiseToDecimalString(bonusPaise),
+        paiseToDecimalString(deductPaise),
+        paiseToDecimalString(netPaise),
         status,
         resolvedDate,
         paymentMethod,
@@ -251,17 +310,41 @@ router.put('/:id', authenticate, requireRole('admin'), async (req, res) => {
       return res.status(400).json({ message: 'Invalid payment method' });
     }
 
-    const nextBase = baseSalary !== undefined ? Number(baseSalary) : Number(current.base_salary);
-    const nextBonus = bonus !== undefined ? Number(bonus) : Number(current.bonus);
-    const nextDeductions = deductions !== undefined ? Number(deductions) : Number(current.deductions);
-    const nextNet = Math.max(0, nextBase + nextBonus - nextDeductions);
+    const nextBaseInput = baseSalary !== undefined ? baseSalary : current.base_salary;
+    const nextBonusInput = bonus !== undefined ? bonus : current.bonus;
+    const nextDeductionsInput = deductions !== undefined ? deductions : current.deductions;
+
+    if (
+      !isNonNegativeAmount(nextBaseInput) ||
+      !isNonNegativeAmount(nextBonusInput) ||
+      !isNonNegativeAmount(nextDeductionsInput)
+    ) {
+      return res.status(400).json({ message: 'Base salary, bonus, and deductions must be non-negative amounts' });
+    }
+
+    const nextBasePaise = toPaise(nextBaseInput);
+    const nextBonusPaise = toPaise(nextBonusInput);
+    const nextDeductPaise = toPaise(nextDeductionsInput);
+    if (nextDeductPaise > nextBasePaise + nextBonusPaise) {
+      return res.status(400).json({
+        message: 'Deductions cannot exceed Base Salary + Bonus.',
+      });
+    }
+    const nextNetPaise = computeNetPaise(nextBasePaise, nextBonusPaise, nextDeductPaise);
     const nextStatus = status !== undefined ? status : current.status;
-    const nextDate =
-      paymentDate !== undefined
-        ? paymentDate || null
-        : nextStatus === 'Paid' && !current.payment_date
-        ? getIndiaDateString()
-        : current.payment_date;
+    // Require a valid payment_date when Paid; clear payment_date if reverted to Pending
+    let nextDate = null;
+    if (nextStatus === 'Paid') {
+      nextDate =
+        paymentDate !== undefined
+          ? normalizeDateString(paymentDate)
+          : normalizeDateString(current.payment_date);
+      if (!nextDate) {
+        return res.status(400).json({
+          message: 'Payment date is required when status is Paid.',
+        });
+      }
+    }
 
     await query(
       `UPDATE monthly_payments
@@ -269,10 +352,10 @@ router.put('/:id', authenticate, requireRole('admin'), async (req, res) => {
            status = ?, payment_date = ?, payment_method = ?, transaction_ref = ?, notes = ?
        WHERE id = ?`,
       [
-        nextBase,
-        nextBonus,
-        nextDeductions,
-        nextNet,
+        paiseToDecimalString(nextBasePaise),
+        paiseToDecimalString(nextBonusPaise),
+        paiseToDecimalString(nextDeductPaise),
+        paiseToDecimalString(nextNetPaise),
         nextStatus,
         nextDate,
         paymentMethod !== undefined ? paymentMethod : current.payment_method,

@@ -14,6 +14,8 @@ import {
   CheckSquare,
   FolderKanban,
   Wallet,
+  Receipt,
+  IndianRupee,
   MessageSquare,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -34,6 +36,8 @@ export default function Sidebar({
     { path: '/projects', label: 'Projects', icon: FolderKanban },
     { path: '/tasks', label: 'Tasks', icon: CheckSquare },
     { path: '/payments', label: 'Payments', icon: Wallet },
+    { path: '/expenses', label: 'Expenses', icon: Receipt },
+    { path: '/project-payments', label: 'Project Payments', icon: IndianRupee },
     { path: '/leaves', label: 'Leaves', icon: FileText },
     { path: '/messages', label: 'Messages', icon: MessageSquare },
     { path: '/promotion-recommendations', label: 'Promotions', icon: Target },

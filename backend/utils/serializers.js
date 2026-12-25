@@ -136,6 +136,7 @@ export const mapTask = (row) => {
       : null,
     title: row.title,
     description: row.description || '',
+    solution: row.solution || '',
     assignedTo,
     assignedBy: row.assigned_by
       ? {

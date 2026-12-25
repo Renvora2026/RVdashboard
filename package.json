@@ -14,5 +14,8 @@
     "start": "node server.cjs",
     "migrate": "node backend/database/runMigrations.js",
     "check:deploy": "node scripts/check-deploy.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1"
   }
 }

@@ -8,6 +8,12 @@ import { createNotification, notifyEmployee } from '../utils/notifications.js';
 const router = express.Router();
 
 const VALID_STATUSES = ['Todo', 'In Progress', 'Review', 'Done'];
+const STATUS_ORDER = {
+  Todo: 0,
+  'In Progress': 1,
+  Review: 2,
+  Done: 3,
+};
 const VALID_PRIORITIES = ['Low', 'Medium', 'High', 'Urgent'];
 
 const SELECT_TASKS = `
@@ -205,6 +211,7 @@ router.post('/', authenticate, async (req, res) => {
       projectId,
       title,
       description,
+      solution,
       assigneeKey,
       assignedTo,
       assignedToUserId,
@@ -240,15 +247,22 @@ router.post('/', authenticate, async (req, res) => {
     }
 
     const taskStatus = status || 'Todo';
+    const trimmedSolution = String(solution || '').trim();
+    if (taskStatus === 'Done' && !trimmedSolution) {
+      return res.status(400).json({
+        message: 'Please describe the solution you implemented before marking this task as Done.',
+      });
+    }
     const completedAt = taskStatus === 'Done' ? new Date() : null;
 
     const result = await query(
-      `INSERT INTO tasks (project_id, title, description, assigned_to, assigned_to_user_id, assigned_by, status, priority, due_date, completed_at, estimated_hours)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO tasks (project_id, title, description, solution, assigned_to, assigned_to_user_id, assigned_by, status, priority, due_date, completed_at, estimated_hours)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         resolvedProjectId,
         title.trim(),
         description?.trim() || '',
+        trimmedSolution,
         resolved.assignedTo,
         resolved.assignedToUserId,
         req.user.id,
@@ -308,10 +322,23 @@ router.put('/:id', authenticate, async (req, res) => {
     }
 
     if (!isAdmin && !isCreator) {
-      const { status, loggedHours } = req.body;
+      const { status, loggedHours, solution } = req.body;
       const nextStatus = status !== undefined ? status : current.status;
       if (!VALID_STATUSES.includes(nextStatus)) {
         return res.status(400).json({ message: 'Invalid task status' });
+      }
+      // Employees can only progress tasks forward, never backward
+      if (STATUS_ORDER[nextStatus] < STATUS_ORDER[current.status]) {
+        return res.status(400).json({
+          message: `Cannot move task status backward from "${current.status}" to "${nextStatus}". Only an Admin can revert or reopen a task.`,
+        });
+      }
+      const nextSolution =
+        solution !== undefined ? String(solution || '').trim() : String(current.solution || '').trim();
+      if (nextStatus === 'Done' && !nextSolution) {
+        return res.status(400).json({
+          message: 'Please describe the solution you implemented before marking this task as Done.',
+        });
       }
       const nextCompletedAt =
         nextStatus === 'Done' ? current.completed_at || new Date() : null;
@@ -319,14 +346,15 @@ router.put('/:id', authenticate, async (req, res) => {
         loggedHours !== undefined ? Math.max(0, Number(loggedHours) || 0) : current.logged_hours;
 
       await query(
-        'UPDATE tasks SET status = ?, completed_at = ?, logged_hours = ? WHERE id = ?',
-        [nextStatus, nextCompletedAt, nextLogged, current.id]
+        'UPDATE tasks SET status = ?, solution = ?, completed_at = ?, logged_hours = ? WHERE id = ?',
+        [nextStatus, nextSolution, nextCompletedAt, nextLogged, current.id]
       );
     } else {
       const {
         projectId,
         title,
         description,
+        solution,
         assigneeKey,
         assignedTo,
         assignedToUserId,
@@ -344,6 +372,20 @@ router.put('/:id', authenticate, async (req, res) => {
       }
       if (!VALID_PRIORITIES.includes(nextPriority)) {
         return res.status(400).json({ message: 'Invalid task priority' });
+      }
+      // Non-admin creators also cannot move task status backward
+      if (!isAdmin && STATUS_ORDER[nextStatus] < STATUS_ORDER[current.status]) {
+        return res.status(400).json({
+          message: `Cannot move task status backward from "${current.status}" to "${nextStatus}". Only an Admin can revert or reopen a task.`,
+        });
+      }
+
+      const nextSolution =
+        solution !== undefined ? String(solution || '').trim() : String(current.solution || '').trim();
+      if (nextStatus === 'Done' && !nextSolution) {
+        return res.status(400).json({
+          message: 'Please describe the solution you implemented before marking this task as Done.',
+        });
       }
 
       let nextProjectId = current.project_id;
@@ -371,13 +413,14 @@ router.put('/:id', authenticate, async (req, res) => {
 
       await query(
         `UPDATE tasks
-         SET project_id = ?, title = ?, description = ?, assigned_to = ?, assigned_to_user_id = ?,
+         SET project_id = ?, title = ?, description = ?, solution = ?, assigned_to = ?, assigned_to_user_id = ?,
              status = ?, priority = ?, due_date = ?, completed_at = ?, estimated_hours = ?, logged_hours = ?
          WHERE id = ?`,
         [
           nextProjectId,
           title !== undefined ? title.trim() : current.title,
           description !== undefined ? description.trim() : current.description,
+          nextSolution,
           nextAssignedTo,
           nextAssignedToUserId,
           nextStatus,

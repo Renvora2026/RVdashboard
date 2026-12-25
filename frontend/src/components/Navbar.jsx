@@ -9,6 +9,7 @@ import {
   setSoundEnabled,
   unlockNotificationSound,
   playNotificationBeep,
+  playChatMessageBeep,
 } from '../utils/notificationSound';
 import SquareAvatar from './SquareAvatar';
 import ProfilePictureModal from './ProfilePictureModal';
@@ -61,6 +62,12 @@ export default function Navbar({ onOpenMobileMenu }) {
   };
 
   useEffect(() => {
+    const handleSoundSync = (e) => setSoundOn(Boolean(e.detail));
+    window.addEventListener('renvora:sound-changed', handleSoundSync);
+    return () => window.removeEventListener('renvora:sound-changed', handleSoundSync);
+  }, []);
+
+  useEffect(() => {
     unlockNotificationSound();
     fetchNotifications();
     fetchUnreadCount();
@@ -75,7 +82,7 @@ export default function Navbar({ onOpenMobileMenu }) {
       socket.on('chat:message', (msg) => {
         fetchUnreadCount();
         if (msg?.senderId && String(msg.senderId) !== String(userIdRef.current)) {
-          playNotificationBeep('message');
+          playChatMessageBeep(msg);
         }
       });
       socket.on('notification:new', (notif) => {
